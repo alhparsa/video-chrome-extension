@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Middle frame</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { margin: 0; padding: 10px; background: #fef3c7; font: 14px system-ui, sans-serif; }
+    iframe { display: block; width: 700px; height: 420px; border: 2px solid #b45309; }
+  </style>
+</head>
+<body>
+  <iframe id="inner-frame" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>
+  <script>
+    document.getElementById('inner-frame').src = 'http://127.0.0.1:' + location.port + '/basic.html';
+  </script>
+</body>
+</html>

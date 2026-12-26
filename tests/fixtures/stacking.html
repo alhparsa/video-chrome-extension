@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Stacking traps</title>
+  <link rel="icon" href="data:,">
+  <script>
+    window.__keys = [];
+    window.addEventListener('keydown', (event) => window.__keys.push({ type: 'keydown', code: event.code, prevented: event.defaultPrevented }), true);
+  </script>
+  <style>
+    /*
+     * Everything a real site does that defeats "position: fixed; z-index: max":
+     * the player sits inside flex items that carry their own z-index, inside a
+     * transformed, clipping, contained column, while later siblings and a
+     * maximum-z-index banner compete for the same pixels.
+     */
+    body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: #fff; color: #111; }
+    .sticky-header { position: sticky; top: 0; z-index: 1000; height: 56px; background: #fde68a; display: flex; align-items: center; padding: 0 20px; }
+    .page { display: flex; gap: 24px; padding: 16px 24px; }
+    .primary { flex: 1; min-width: 0; z-index: 1; display: flex; flex-direction: column; }
+    .transformed { transform: translateZ(0); }
+    .clipping { overflow: hidden; border-radius: 12px; contain: paint; }
+    .isolated { isolation: isolate; opacity: 0.999; }
+    .player { position: relative; width: 640px; height: 360px; background: #000; }
+    .player video { width: 100%; height: 100%; display: block; }
+    .player .controls { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px; background: rgba(0, 0, 0, 0.6); }
+    .below { position: relative; z-index: 5; margin-top: 12px; padding: 16px; background: #dbeafe; }
+    .secondary { width: 320px; position: relative; z-index: 6; background: #dcfce7; padding: 16px; }
+    .banner { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2147483647; height: 64px; background: #fecaca; display: flex; align-items: center; padding: 0 20px; }
+    .spacer { height: 1400px; }
+  </style>
+</head>
+<body>
+  <div class="sticky-header" id="header">Sticky header (z-index 1000)</div>
+  <div class="page">
+    <div class="primary">
+      <div class="transformed">
+        <div class="clipping">
+          <div class="isolated">
+            <div class="player" id="player">
+              <video id="v" src="media/clip.webm" preload="auto" playsinline></video>
+              <div class="controls"><button id="play" type="button">Play / Pause</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="below" id="below">
+        <h2>Title below the player (z-index 5)</h2>
+        <button type="button">Subscribe</button>
+      </div>
+      <div class="spacer"></div>
+    </div>
+    <aside class="secondary" id="secondary">Related videos (z-index 6)</aside>
+  </div>
+  <div class="banner" id="banner">Cookie banner (fixed, z-index 2147483647)</div>
+
+  <script>
+    const video = document.getElementById('v');
+    document.getElementById('play').addEventListener('click', () => {
+      if (video.paused) {
+        video.play();
+      } else {
+        video.pause();
+      }
+    });
+  </script>
+</body>
+</html>

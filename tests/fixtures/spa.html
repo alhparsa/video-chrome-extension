@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Single-page player</title>
+  <link rel="icon" href="data:,">
+  <script>
+    window.__keys = [];
+    for (const type of ["keydown", "keypress", "keyup"]) {
+      window.addEventListener(type, (event) => window.__keys.push({ type, phase: "window-capture", code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, prevented: event.defaultPrevented }), true);
+      document.addEventListener(type, (event) => window.__keys.push({ type, phase: "document-bubble", code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, prevented: event.defaultPrevented }));
+    }
+  </script>
+  <style>
+    body { margin: 0; padding: 24px; font: 15px/1.5 system-ui, sans-serif; }
+    .player { position: relative; width: 640px; height: 360px; background: #000; }
+    .player video { width: 100%; height: 100%; display: block; }
+    .row { margin-top: 12px; display: flex; gap: 8px; }
+  </style>
+</head>
+<body>
+  <!--
+    Behaves like a site with its own player: one <video> element is reused for
+    every "page", and the player puts its own playback rate back whenever a
+    new source starts (?reset=loadedmetadata,playing,late).
+  -->
+  <div class="player" id="player"><video id="v" preload="auto" playsinline></video></div>
+  <div class="row">
+    <button id="play" type="button">Play / Pause</button>
+    <button id="next" type="button">Next video (same element)</button>
+    <button id="replace" type="button">Next video (new element)</button>
+    <button id="native" type="button">Site speed menu: 2x</button>
+  </div>
+  <p id="status"></p>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const resets = (params.get('reset') || '').split(',').filter(Boolean);
+    const sources = ['media/clip.webm', 'media/short.webm'];
+    let index = 0;
+    let siteRate = 1;
+    window.__rateChanges = 0;
+    window.__loads = 0;
+
+    function wire(video) {
+      video.addEventListener('ratechange', () => { window.__rateChanges += 1; });
+      video.addEventListener('loadstart', () => { window.__loads += 1; });
+      if (resets.includes('loadedmetadata')) {
+        video.addEventListener('loadedmetadata', () => { video.playbackRate = siteRate; });
+      }
+      if (resets.includes('playing')) {
+        video.addEventListener('playing', () => { video.playbackRate = siteRate; });
+      }
+      if (resets.includes('late')) {
+        video.addEventListener('playing', () => setTimeout(() => { video.playbackRate = siteRate; }, 300));
+      }
+    }
+
+    function current() {
+      return document.getElementById('v');
+    }
+
+    function load(video) {
+      video.src = sources[index % sources.length] + '?n=' + index;
+      if (resets.includes('load')) {
+        video.playbackRate = siteRate;
+      }
+    }
+
+    wire(current());
+    load(current());
+
+    document.getElementById('play').addEventListener('click', () => {
+      const video = current();
+      if (video.paused) { video.play(); } else { video.pause(); }
+    });
+    document.getElementById('next').addEventListener('click', () => {
+      index += 1;
+      const video = current();
+      load(video);
+      video.play();
+    });
+    document.getElementById('replace').addEventListener('click', () => {
+      index += 1;
+      current().remove();
+      const video = document.createElement('video');
+      video.id = 'v';
+      video.preload = 'auto';
+      video.playsInline = true;
+      wire(video);
+      document.getElementById('player').appendChild(video);
+      load(video);
+      video.play();
+    });
+    // The user picking a speed in the site's own menu.
+    document.getElementById('native').addEventListener('click', () => {
+      siteRate = 2;
+      current().playbackRate = 2;
+    });
+  </script>
+</body>
+</html>

@@ -7,44 +7,48 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <main class="popup-shell">
-    <section class="hero">
-      <div>
-        <p class="eyebrow">Velocity Player</p>
-        <h1>Universal media control</h1>
+  <header>
+    <span id="site-name">Velocity Player</span>
+    <span id="status-pill" role="status"></span>
+  </header>
+
+  <p id="message" hidden></p>
+
+  <main id="controls" hidden>
+    <section class="speed">
+      <div class="stepper">
+        <button type="button" class="round" id="slower-btn" aria-label="Slower">&minus;</button>
+        <output id="rate-text" for="speed-slider">1.00×</output>
+        <button type="button" class="round" id="faster-btn" aria-label="Faster">+</button>
       </div>
-      <span class="status-pill" id="status-pill">Checking tab</span>
+      <input id="speed-slider" type="range" min="0.25" max="4" step="0.05" value="1" aria-label="Playback speed">
+      <div class="presets" id="presets" role="group" aria-label="Speed presets"></div>
     </section>
 
-    <section class="card">
-      <div class="card-header">
-        <div>
-          <p class="label">Current media</p>
-          <p class="value" id="status-text">Scanning the active tab…</p>
-        </div>
-        <p class="rate" id="rate-text">1.00x</p>
-      </div>
-
-      <label class="slider-block" for="speed-slider">
-        <span>Playback speed</span>
-        <input id="speed-slider" type="range" min="0.25" max="5" step="0.05" value="1">
-      </label>
-
-      <div class="preset-row">
-        <button type="button" class="ghost-btn preset-btn" data-speed="1">1.0x</button>
-        <button type="button" class="ghost-btn preset-btn" data-speed="1.5">1.5x</button>
-        <button type="button" class="ghost-btn preset-btn" data-speed="2">2.0x</button>
-      </div>
-
-      <div class="action-grid">
-        <button type="button" class="primary-btn" id="fullwindow-btn">Toggle Theater</button>
-        <button type="button" class="ghost-btn" id="pip-btn">Picture in Picture</button>
-        <button type="button" class="ghost-btn" id="reset-btn">Reset Speed</button>
-        <button type="button" class="ghost-btn" id="settings-btn">Settings</button>
+    <section class="rows">
+      <button type="button" class="row" id="fullwindow-btn" aria-pressed="false"><span>Theater mode</span><kbd data-shortcut="toggleFullWindow"></kbd></button>
+      <button type="button" class="row" id="pip-btn" aria-pressed="false"><span>Picture in picture</span><kbd data-shortcut="togglePictureInPicture"></kbd></button>
+      <button type="button" class="row" id="screenshot-btn"><span>Save a screenshot</span><kbd data-shortcut="screenshot"></kbd></button>
+      <div class="row">
+        <span>Volume</span>
+        <span class="mini">
+          <button type="button" id="boost-down-btn" aria-label="Lower volume boost">&minus;</button>
+          <output id="boost-text">100%</output>
+          <button type="button" id="boost-up-btn" aria-label="Raise volume boost">+</button>
+        </span>
       </div>
     </section>
   </main>
 
+  <section class="rows" id="site-rows" hidden>
+    <div class="row" id="saved-row" hidden><span id="saved-text"></span><button type="button" id="forget-btn">Forget</button></div>
+    <label class="row" id="overlay-row"><span>On-video controls</span><input type="checkbox" role="switch" id="overlay-toggle"></label>
+    <label class="row"><span>On for this site</span><input type="checkbox" role="switch" id="site-toggle"></label>
+  </section>
+
+  <footer><button type="button" id="settings-btn">Settings</button></footer>
+
+  <script src="../shared/core.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

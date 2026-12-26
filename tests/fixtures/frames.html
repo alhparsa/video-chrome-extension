@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Embedded player</title>
+  <link rel="icon" href="data:,">
+  <script>
+    window.__keys = [];
+    for (const type of ["keydown", "keypress", "keyup"]) {
+      window.addEventListener(type, (event) => window.__keys.push({ type, phase: "window-capture", code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, prevented: event.defaultPrevented }), true);
+      document.addEventListener(type, (event) => window.__keys.push({ type, phase: "document-bubble", code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, prevented: event.defaultPrevented }));
+    }
+  </script>
+  <style>
+    body { margin: 0; padding: 24px; font: 15px/1.5 system-ui, sans-serif; }
+    .wrap { transform: translateZ(0); margin-bottom: 16px; }
+    iframe { display: block; border: 2px solid #999; }
+    #player-frame { width: 760px; height: 470px; }
+    #other-frame { width: 320px; height: 120px; }
+    .spacer { height: 900px; }
+  </style>
+</head>
+<body>
+  <!-- The video lives in a cross-origin iframe; ?nested puts one more frame
+       (on a third origin) in between. -->
+  <input id="text" type="text" placeholder="text input in the parent page">
+  <button id="button" type="button">Parent button</button>
+  <div class="wrap"><iframe id="player-frame" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>
+  <iframe id="other-frame"></iframe>
+  <div class="spacer"></div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const port = location.port;
+    document.getElementById('player-frame').src = params.has('nested')
+      ? 'http://site-b.localhost:' + port + '/frames-middle.html'
+      : 'http://127.0.0.1:' + port + '/basic.html';
+    document.getElementById('other-frame').src = 'http://site-c.localhost:' + port + '/blank.html';
+  </script>
+</body>
+</html>

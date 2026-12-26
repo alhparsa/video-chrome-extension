@@ -1,0 +1,17 @@
+{
+  "name": "velocity-player",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Universal media controller for video and audio on any website (Chrome extension).",
+  "scripts": {
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "node --test tests/unit/",
+    "test:e2e": "playwright test",
+    "test:live": "playwright test --config playwright.live.config.js",
+    "media": "node tests/support/make-media.js --force",
+    "build": "./scripts/build.sh"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}

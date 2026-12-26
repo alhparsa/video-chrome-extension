@@ -3,86 +3,72 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Velocity Player Settings</title>
+  <title>Velocity Player settings</title>
+  <link rel="icon" href="../../icons/icon32.png">
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
-  <main class="page-shell">
-    <section class="page-hero">
-      <div>
-        <p class="eyebrow">Velocity Player</p>
-        <h1>Settings</h1>
-        <p class="subtitle">Global defaults for playback, shortcuts, overlay behavior, and site blocking.</p>
-      </div>
-      <div class="save-state" id="save-state">Unsaved changes</div>
+  <main>
+    <header>
+      <h1>Settings</h1>
+      <span id="save-state" role="status"></span>
+    </header>
+
+    <section class="panel">
+      <h2>Speed</h2>
+      <label class="row"><span class="text">Speed controls</span><input type="checkbox" role="switch" data-setting="speedEnabled"></label>
+      <label class="row"><span class="text">Remember speed<small>Start new videos at the speed you last chose.</small></span>
+        <select data-setting="rememberSpeed">
+          <option value="site">For each site</option>
+          <option value="global">Everywhere</option>
+          <option value="off">Never</option>
+        </select></label>
+      <label class="row"><span class="text">Preferred speed<small>The speed the toggle key switches to and from 1×.</small></span><input type="number" data-setting="preferredSpeed" min="0.1" max="16" step="0.05"></label>
+      <label class="row"><span class="text">Speed step<small>How much each press changes the speed.</small></span><input type="number" data-setting="speedStep" min="0.01" max="2" step="0.05"></label>
+      <label class="row"><span class="text">Popup presets<small>Up to eight speeds, separated by commas.</small></span><input type="text" data-setting="presets" autocomplete="off" spellcheck="false"></label>
+      <label class="row"><span class="text">Keep natural pitch<small>Stops voices sounding higher or lower when the speed changes.</small></span><input type="checkbox" role="switch" data-setting="preservesPitch"></label>
     </section>
 
     <section class="panel">
-      <h2>Behavior</h2>
-      <div class="grid two-up">
-        <label class="field toggle-field">
-          <span>Speed controls</span>
-          <input type="checkbox" id="speedEnabled">
-        </label>
-        <label class="field toggle-field">
-          <span>Theater mode controls</span>
-          <input type="checkbox" id="fullWindowEnabled">
-        </label>
-        <label class="field toggle-field">
-          <span>Floating overlay</span>
-          <input type="checkbox" id="overlayEnabled">
-        </label>
-        <label class="field toggle-field">
-          <span>Preserve pitch</span>
-          <input type="checkbox" id="preservesPitch">
-        </label>
-        <label class="field">
-          <span>Speed step</span>
-          <input type="number" id="speedStep" min="0.05" max="1" step="0.05">
-        </label>
-        <label class="field">
-          <span>Seek step (seconds)</span>
-          <input type="number" id="seekStep" min="1" max="60" step="1">
-        </label>
-        <label class="field">
-          <span>Overlay timeout (ms)</span>
-          <input type="number" id="overlayTimeout" min="500" max="10000" step="100">
-        </label>
-        <label class="field">
-          <span>Theme</span>
-          <select id="theme">
-            <option value="auto">Auto</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </label>
-      </div>
+      <h2>On the video</h2>
+      <label class="row"><span class="text">On-video controls<small>Show the control bar when you point at a video.</small></span><input type="checkbox" role="switch" data-setting="overlayEnabled"></label>
+      <div class="row" data-needs="overlayEnabled"><span class="text" id="position-label">Position<small id="position-note">Where the bar appears. You can also drag it on any video.</small></span>
+        <div class="position" id="position" role="radiogroup" aria-labelledby="position-label"></div></div>
+      <label class="row" data-needs="overlayEnabled"><span class="text">Hide after<small>Seconds without moving the pointer.</small></span><input type="number" data-setting="overlayTimeout" min="0.5" max="15" step="0.5"></label>
+      <label class="row" data-needs="overlayEnabled"><span class="text">Speed badge<small>Keep a small label on the video while it isn’t at 1×.</small></span><input type="checkbox" role="switch" data-setting="overlayBadge"></label>
+      <label class="row"><span class="text">Key press messages<small>Briefly confirm what a shortcut did.</small></span><input type="checkbox" role="switch" data-setting="hudEnabled"></label>
+      <label class="row"><span class="text">Theater mode</span><input type="checkbox" role="switch" data-setting="fullWindowEnabled"></label>
     </section>
 
     <section class="panel">
       <h2>Shortcuts</h2>
-      <div class="grid shortcut-grid" id="shortcut-grid"></div>
+      <p class="note">Select a key, then press the new one. Backspace clears it, Esc cancels.</p>
+      <div id="shortcut-grid"></div>
+      <label class="row"><span class="text">Skip length<small>Seconds the skip keys move.</small></span><input type="number" data-setting="seekStep" min="1" max="600" step="1"></label>
+      <div class="row"><span class="text">Theater mode from anywhere in Chrome<small>Chrome manages this shortcut.</small></span><button type="button" class="key" id="command-btn">Not set</button></div>
     </section>
 
     <section class="panel">
-      <h2>Blocklist</h2>
-      <label class="field textarea-field">
-        <span>Disable Velocity Player on these domains</span>
-        <textarea id="blocklist" rows="5" placeholder="netflix.com&#10;spotify.com"></textarea>
-      </label>
+      <h2>Blocked sites</h2>
+      <p class="note">Velocity Player stays off on these sites and their subdomains.</p>
+      <form id="block-form" class="add">
+        <input type="text" id="block-input" placeholder="example.com" aria-label="Site to block" autocomplete="off" spellcheck="false">
+        <button type="submit" class="plain">Block</button>
+      </form>
+      <p class="error" id="block-error" role="alert" hidden></p>
+      <ul id="blocklist"></ul>
     </section>
 
-    <section class="panel note-panel">
-      <h2>Scaffold Status</h2>
-      <p>Audio boost, EQ, presets, screenshots with subtitles, A-B loop UI, license validation, and per-site memory are scaffolded in code but not fully surfaced in this settings page yet.</p>
+    <section class="panel" id="sites-panel" hidden>
+      <h2>Saved for each site</h2>
+      <p class="note">Speeds and control positions you changed on a site.</p>
+      <ul id="sites"></ul>
     </section>
 
-    <div class="sticky-actions">
-      <button type="button" class="ghost-btn" id="reset-btn">Reset defaults</button>
-      <button type="button" class="primary-btn" id="save-btn">Save settings</button>
-    </div>
+    <footer><button type="button" class="plain" id="reset-btn">Reset all settings</button></footer>
   </main>
 
+  <script src="../shared/core.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

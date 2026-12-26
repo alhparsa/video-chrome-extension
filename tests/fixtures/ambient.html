@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Ambient media</title>
+  <link rel="icon" href="data:,">
+  <script>
+    window.__keys = [];
+    for (const type of ["keydown", "keypress", "keyup"]) {
+      window.addEventListener(type, (event) => window.__keys.push({ type, phase: "window-capture", code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, prevented: event.defaultPrevented }), true);
+      document.addEventListener(type, (event) => window.__keys.push({ type, phase: "document-bubble", code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, prevented: event.defaultPrevented }));
+    }
+  </script>
+  <style>
+    body { margin: 0; font: 15px/1.5 system-ui, sans-serif; }
+    .hero { position: relative; height: 480px; overflow: hidden; background: #000; }
+    .hero video { width: 100%; height: 100%; object-fit: cover; }
+    .hero h1 { position: absolute; left: 40px; top: 40px; color: #fff; margin: 0; }
+    main { padding: 24px; display: flex; gap: 24px; align-items: flex-start; }
+    #gif { width: 300px; height: 170px; }
+    #feed { width: 480px; height: 270px; }
+  </style>
+</head>
+<body>
+  <!-- Nothing here is something the user chose to watch: a looping hero
+       background, a GIF-style clip, a muted autoplaying feed video and a
+       preloaded notification sound. -->
+  <div class="hero"><video id="hero" src="media/clip.webm" muted loop autoplay playsinline></video><h1>Landing page</h1></div>
+  <main>
+    <video id="gif" src="media/short.webm" muted loop autoplay playsinline></video>
+    <video id="feed" src="media/clip.webm?feed" muted autoplay playsinline></video>
+    <audio id="ping" src="media/tone.wav" preload="auto"></audio>
+    <input id="text" type="text" placeholder="text input">
+  </main>
+</body>
+</html>

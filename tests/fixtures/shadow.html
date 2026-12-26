@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Shadow DOM players</title>
+  <link rel="icon" href="data:,">
+  <script>
+    window.__keys = [];
+    for (const type of ["keydown", "keypress", "keyup"]) {
+      window.addEventListener(type, (event) => window.__keys.push({ type, phase: "window-capture", code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, prevented: event.defaultPrevented }), true);
+      document.addEventListener(type, (event) => window.__keys.push({ type, phase: "document-bubble", code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, prevented: event.defaultPrevented }));
+    }
+  </script>
+  <style>body { margin: 0; padding: 24px; font: 15px/1.5 system-ui, sans-serif; } .row { margin: 12px 0; }</style>
+</head>
+<body>
+  <!-- Web-component players: the <video> is inside a shadow root (one open,
+       one closed, one nested two levels deep and added after load). -->
+  <div class="row"><button id="play-open" type="button">Play open</button> <button id="play-closed" type="button">Play closed</button> <button id="add-nested" type="button">Add nested</button> <button id="play-nested" type="button">Play nested</button></div>
+  <open-player id="open"></open-player>
+  <closed-player id="closed"></closed-player>
+  <div id="late"></div>
+  <script>
+    const videos = {};
+    const template = (name) => '<div class="player" style="position:relative;width:480px;height:270px;background:#000;margin-bottom:16px"><video style="width:100%;height:100%;display:block" src="media/clip.webm?' + name + '" preload="auto" playsinline></video></div>';
+
+    customElements.define('open-player', class extends HTMLElement {
+      constructor() {
+        super();
+        const root = this.attachShadow({ mode: 'open' });
+        root.innerHTML = template('open');
+        videos.open = root.querySelector('video');
+      }
+    });
+    customElements.define('closed-player', class extends HTMLElement {
+      constructor() {
+        super();
+        const root = this.attachShadow({ mode: 'closed' });
+        root.innerHTML = template('closed');
+        videos.closed = root.querySelector('video');
+      }
+    });
+    customElements.define('outer-shell', class extends HTMLElement {
+      constructor() {
+        super();
+        const root = this.attachShadow({ mode: 'open' });
+        const inner = document.createElement('div');
+        root.appendChild(inner);
+        // A plain <div> as a shadow host, nested inside another shadow root.
+        const innerRoot = inner.attachShadow({ mode: 'open' });
+        innerRoot.innerHTML = template('nested');
+        videos.nested = innerRoot.querySelector('video');
+      }
+    });
+
+    const toggle = (video) => { if (video.paused) { video.play(); } else { video.pause(); } };
+    document.getElementById('play-open').addEventListener('click', () => toggle(videos.open));
+    document.getElementById('play-closed').addEventListener('click', () => toggle(videos.closed));
+    document.getElementById('add-nested').addEventListener('click', () => {
+      document.getElementById('late').appendChild(document.createElement('outer-shell'));
+    });
+    document.getElementById('play-nested').addEventListener('click', () => toggle(videos.nested));
+
+    window.__media = (name) => {
+      const video = videos[name];
+      return video ? { rate: video.playbackRate, paused: video.paused, time: video.currentTime } : null;
+    };
+  </script>
+</body>
+</html>
