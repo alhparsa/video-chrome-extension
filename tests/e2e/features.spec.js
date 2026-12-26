@@ -119,24 +119,51 @@ test.describe('screenshot, picture in picture and volume boost', () => {
     await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.id || null)).toBe('v');
   });
 
-  test('Q and W boost the volume beyond 100%', async ({ page, vp }) => {
+  test('Q and W take the volume from 0% up to a 400% boost', async ({ page, vp }) => {
     await vp.open(page, 'audio.html');
     await page.locator('#play').click();
     await page.waitForFunction(() => document.getElementById('a').currentTime > 0);
-    const boost = async () => (await vp.debug(page)).media[0].boost;
+    const level = async () => (await vp.debug(page)).media[0].level;
+    const elementVolume = () => page.locator('#a').evaluate((audio) => audio.volume);
+    const press = async (key, times) => {
+      for (let i = 0; i < times; i += 1) {
+        await page.keyboard.press(key);
+      }
+    };
 
+    // Down from 100%: the element's own volume, in 10% steps, all the way to silent.
+    await page.keyboard.press('w');
+    await expect.poll(level).toBe(0.9);
+    expect(await hud(vp, page)).toBe('Volume 90%');
+    expect(await elementVolume()).toBeCloseTo(0.9, 5);
+    await press('w', 9);
+    await expect.poll(level).toBe(0);
+    expect(await hud(vp, page)).toBe('Volume 0%');
+    expect(await elementVolume()).toBe(0);
+    await page.keyboard.press('w');
+    await page.waitForTimeout(150);
+    expect(await level()).toBe(0);
+    // No audio routing was needed for any of that.
+    expect((await vp.debug(page)).media[0].boost).toBe(1);
+
+    // Back up to 100%, then into the boost in 25% steps.
+    await press('q', 10);
+    await expect.poll(level).toBe(1);
+    expect(await elementVolume()).toBe(1);
     await page.keyboard.press('q');
-    await expect.poll(boost).toBe(1.25);
+    await expect.poll(level).toBe(1.25);
     expect(await hud(vp, page)).toBe('Volume 125%');
+    await press('q', 11);
+    await expect.poll(level).toBe(4);
     await page.keyboard.press('q');
-    await expect.poll(boost).toBe(1.5);
+    await page.waitForTimeout(150);
+    expect(await level()).toBe(4);
 
+    // And down through 100% again.
+    await press('w', 12);
+    await expect.poll(level).toBe(1);
     await page.keyboard.press('w');
-    await page.keyboard.press('w');
-    await expect.poll(boost).toBe(1);
-    await page.keyboard.press('w');
-    await page.waitForTimeout(200);
-    expect(await boost()).toBe(1);
+    await expect.poll(level).toBe(0.9);
 
     // Still playing, and the "this site blocks audio processing" check that
     // runs after a boost stayed quiet.
@@ -145,7 +172,19 @@ test.describe('screenshot, picture in picture and volume boost', () => {
     expect(await hud(vp, page)).not.toContain('Reload');
   });
 
-  test('volume boost refuses media it would silence', async ({ page, vp }) => {
+  test('turning the volume up on muted media unmutes it at the level it had', async ({ page, vp }) => {
+    await vp.open(page, 'audio.html');
+    await page.locator('#play').click();
+    await page.waitForFunction(() => document.getElementById('a').currentTime > 0);
+    await page.locator('#a').evaluate((audio) => { audio.volume = 0.6; audio.muted = true; });
+
+    await page.keyboard.press('q');
+    await expect.poll(() => page.locator('#a').evaluate((audio) => audio.muted)).toBe(false);
+    expect(await page.locator('#a').evaluate((audio) => audio.volume)).toBeCloseTo(0.6, 5);
+    expect(await hud(vp, page)).toBe('Volume 60%');
+  });
+
+  test('volume boost refuses media it would silence, but turning it down still works', async ({ page, vp }) => {
     // Cross-origin audio served without CORS: routing it through Web Audio
     // would mute it for the rest of the page's life.
     await vp.open(page, 'audio.html?foreign');
@@ -155,7 +194,13 @@ test.describe('screenshot, picture in picture and volume boost', () => {
     await page.keyboard.press('q');
     await expect.poll(() => hud(vp, page)).toBe('Volume boost is not available for this media');
     expect((await vp.debug(page)).media[0].boost).toBe(1);
-    expect(await page.locator('#a').evaluate((audio) => !audio.paused && !audio.muted)).toBe(true);
+    expect(await page.locator('#a').evaluate((audio) => !audio.paused && !audio.muted && audio.volume === 1)).toBe(true);
+
+    // Below 100% needs no audio routing, so it works here too.
+    await page.keyboard.press('w');
+    await page.keyboard.press('w');
+    await expect.poll(async () => (await vp.debug(page)).media[0].level).toBe(0.8);
+    expect(await hud(vp, page)).toBe('Volume 80%');
   });
 });
 

@@ -26,6 +26,8 @@ const CONTENT_SCRIPT_FILES = [
   'src/content/video-display.js',
   'src/content/loop-controller.js',
   'src/content/screenshot.js',
+  'src/content/cast-source.js',
+  'src/content/cast-sender.js',
   'src/content/overlay-ui.js',
   'src/content/shortcut-handler.js',
   'src/content/main.js'
@@ -293,6 +295,25 @@ const handlers = {
     return { frameId: sender.frameId, ...syncPayload(tabs.get(tabId)) };
   },
 
+  // Before casting: which of the streams this page requested can a cast
+  // device load by itself, and which one is the video being watched?
+  async VP_CAST_PROBE(message, sender) {
+    if (!sender.tab) {
+      return null;
+    }
+    const urls = (Array.isArray(message.urls) ? message.urls : [])
+      .filter((url) => typeof url === 'string' && url.length <= 4096 && /^https?:\/\//i.test(url))
+      .slice(0, CAST_PROBE_LIMIT);
+    const streams = await Promise.all(urls.map((url) => core.inspectStream(url, CAST_DEVICE_FETCH)));
+    const pick = core.pickStream(streams, message.duration === 'live' ? Infinity : Number(message.duration));
+    return {
+      stream: pick.stream,
+      reason: pick.reason,
+      // What each address answered, for the message shown when casting fails.
+      checks: streams.map((stream) => (stream.ok ? (stream.drm ? 'protected' : 'ok') : stream.error))
+    };
+  },
+
   // A shortcut pressed in one frame, meant for the media in another.
   async VP_RELAY(message, sender) {
     const tabId = sender.tab && sender.tab.id;
@@ -413,6 +434,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     );
   return true;
 });
+
+// ---------------------------------------------------------------------------
+// Casting: checking a stream the way a cast device would meet it
+//
+// A cast device fetches the stream by itself: no cookies from this browser
+// and no page around it. The check (core.inspectStream) asks for it the same
+// way and only reads enough to tell what it is. The page learns nothing from
+// this but the handful of facts returned.
+// ---------------------------------------------------------------------------
+
+const CAST_PROBE_LIMIT = 8;
+// Asked the way a cast device asks: no cookies and no page behind the request.
+const CAST_DEVICE_FETCH = { credentials: 'omit', referrerPolicy: 'no-referrer' };
 
 // ---------------------------------------------------------------------------
 // Toolbar command

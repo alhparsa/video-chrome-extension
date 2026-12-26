@@ -6,6 +6,7 @@
  * would use), plus a local web server for the fixture pages.
  */
 const fs = require('node:fs');
+const { installFakeCast } = require('./fake-cast.js');
 const os = require('node:os');
 const path = require('node:path');
 const base = require('@playwright/test');
@@ -280,10 +281,59 @@ function createHelpers(context, server) {
     await base.expect.poll(async () => (await overlay(page))?.shown === true, { message: 'bar shown on hover' }).toBe(true);
   }
 
+  // Casting. The test browser has no cast devices and must not reach for real
+  // ones, so Chrome's side (the Presentation API, the cast route and a device)
+  // is replaced inside the extension's own world by the stand-in from
+  // fake-cast.js. Everything on the extension's side is the real thing.
+  const cast = {
+    // Call after the page has loaded and before the video is used.
+    async install(page, options = {}) {
+      const id = await tabId(page);
+      const expression = `(async () => {
+        ${installFakeCast.toString()}
+        const results = await chrome.scripting.executeScript({
+          target: { tabId: ${id}, allFrames: true },
+          func: installFakeCast,
+          args: [${JSON.stringify(options)}]
+        });
+        return results.length;
+      })()`;
+      await (await worker()).evaluate(expression);
+    },
+
+    // What the stand-in saw: { log, receiver }.
+    async state(page) {
+      const id = await tabId(page);
+      return inWorker(async (tab) => {
+        const [result] = await chrome.scripting.executeScript({
+          target: { tabId: tab, frameIds: [0] },
+          func: () => (globalThis.__fakeCast
+            ? JSON.parse(JSON.stringify({ log: globalThis.__fakeCast.log, receiver: globalThis.__fakeCast.receiver }))
+            : null)
+        });
+        return result.result;
+      }, id);
+    },
+
+    // Drives the device side: 'setDevices' | 'setPlayer' | 'stopFromDevice'.
+    async device(page, method, argument) {
+      const id = await tabId(page);
+      await inWorker(async ({ tab, name, value }) => {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab, frameIds: [0] },
+          func: (call, input) => { globalThis.__fakeCast[call](input); },
+          args: [name, value === undefined ? null : value]
+        });
+      }, { tab: id, name: method, value: argument });
+    },
+
+    sent: async (page, type) => (await cast.state(page)).log.filter((entry) => entry.type === type)
+  };
+
   return {
     worker, inWorker, extensionId, reloadExtension, setExtensionEnabled, stopWorker,
     url, open, tabId, frameId, debug, ready, storage, badge,
-    rate, play, pageKeys, clearPageKeys, overlay, clickBar, hoverVideo
+    rate, play, pageKeys, clearPageKeys, overlay, clickBar, hoverVideo, cast
   };
 }
 

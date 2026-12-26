@@ -39,6 +39,9 @@ test.describe('toolbar popup', () => {
     await expect(popup.locator('#controls')).toBeVisible();
     await expect(popup.locator('#site-name')).toHaveText('localhost');
     await expect(popup.locator('#rate-text')).toHaveText('1.00×');
+    // This video plays a plain URL, which a cast device could load.
+    await expect(popup.locator('#cast-btn')).toBeVisible();
+    await expect(popup.locator('#pip-btn')).toBeVisible();
 
     await popup.locator('#faster-btn').click();
     await popup.locator('#faster-btn').click();
@@ -63,6 +66,36 @@ test.describe('toolbar popup', () => {
     await expect(popup.locator('#status-pill')).toHaveText('Theater on');
     await popup.locator('#fullwindow-btn').click();
     await expect.poll(async () => (await vp.debug(page)).theater).toBe(false);
+  });
+
+  test('the volume control goes from 0% to a boost', async ({ page, vp, context }) => {
+    await vp.open(page, 'audio.html');
+    await page.locator('#play').click();
+    await page.waitForFunction(() => document.getElementById('a').currentTime > 0);
+    const popup = await openPopup(context, vp, page);
+    await expect(popup.locator('#controls')).toBeVisible();
+    await expect(popup.locator('#boost-text')).toHaveText('100%');
+
+    await popup.locator('#boost-down-btn').click();
+    await expect(popup.locator('#boost-text')).toHaveText('90%');
+    await expect.poll(() => page.locator('#a').evaluate((audio) => audio.volume)).toBeCloseTo(0.9, 5);
+
+    for (let i = 0; i < 9; i += 1) {
+      await popup.locator('#boost-down-btn').click();
+    }
+    await expect(popup.locator('#boost-text')).toHaveText('0%');
+    await expect(popup.locator('#boost-down-btn')).toBeDisabled();
+    expect(await page.locator('#a').evaluate((audio) => audio.volume)).toBe(0);
+
+    await popup.locator('#boost-up-btn').click();
+    await expect(popup.locator('#boost-text')).toHaveText('10%');
+    await expect(popup.locator('#boost-down-btn')).toBeEnabled();
+
+    // The site muting the media shows up as such.
+    await page.locator('#a').evaluate((audio) => { audio.muted = true; });
+    await expect(popup.locator('#boost-text')).toHaveText('Muted');
+    await popup.locator('#boost-up-btn').click();
+    await expect(popup.locator('#boost-text')).toHaveText('10%');
   });
 
   test('picture in picture and screenshot work from the popup', async ({ page, vp, context }) => {

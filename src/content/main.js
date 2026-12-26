@@ -10,9 +10,8 @@
   const HANDOVER_EVENT = 'velocity-player:handover';
   const HEARTBEAT_MS = 2500;
   const RECENT_INTERACTION_MS = 1500;
-  const BOOST_STEP = 0.25;
   const FRAME_TOKEN_PATTERN = /^[a-f0-9]{32}$/;
-  const VIDEO_ONLY_ACTIONS = new Set(['toggleTheater', 'togglePip', 'stepFrame', 'screenshot']);
+  const VIDEO_ONLY_ACTIONS = new Set(['toggleTheater', 'togglePip', 'toggleCast', 'stepFrame', 'screenshot']);
 
   function contextAlive() {
     try {
@@ -47,6 +46,16 @@
   let display = null;
   let loop = null;
   let shots = null;
+  let finder = null; // finds a stream a cast device can load
+  let sender = null; // talks to the cast device through Chrome
+  let castVideo = null; // the video the cast session was started for
+  let castGated = null; // set when the stream sent to the device could not be checked from outside the page
+  let castStartedAt = 0;
+  let castStopAsked = false; // the user (or a failure already reported) ended the cast, as opposed to the device
+  let castFinished = false; // the device played the video to its end
+  let castMutedLocal = null; // the local video's own muted state, while it is muted for the cast
+  let castProblem = ''; // why the last attempt to cast failed, for the popup
+  let castPlayGuard = null;
   let overlay = null;
 
   // What the service worker has told us about the rest of the tab.
@@ -88,6 +97,17 @@
   try {
     chrome.runtime.onMessage.addListener(onMessage);
   } catch (_error) {}
+
+  // For the popup's Cast button. Chrome opens its device picker only from a
+  // user gesture, and a message from the popup does not carry one into the
+  // page; a function the popup runs in this frame from its click does. That
+  // function calls this. (Same isolated world, so pages cannot reach it.)
+  const commandFromPopup = (action) => (
+    !destroyed && ready && typeof action === 'string'
+      ? !!run(action, {}, { explicit: true, source: 'popup' })
+      : false
+  );
+  root.commandFromPopup = commandFromPopup;
 
   store = root.storageBridge.createStore({ siteKey, onInvalidated: destroy });
   store.load().then(() => {
@@ -163,6 +183,9 @@
     });
     loop = root.loopController.createLoopController();
     shots = root.screenshot.createScreenshotController();
+    finder = root.castSource.createStreamFinder();
+    finder.start();
+    sender = root.castSender.createCastSender({ onChange: onCastEvent });
     speed = root.speedController.createSpeedController({
       getSettings: store.getSettings,
       getRememberedSpeed: store.getRememberedSpeed,
@@ -177,11 +200,16 @@
       getSite: store.getSite,
       isBlocked: () => blocked,
       isTheaterVideo: (video) => !!display && display.getVideo() === video,
+      isCastOffered: (video) => castOffered(video),
+      getCast: (video) => castInfo(video),
+      getCastVideo: () => (castVideo && sender && sender.isActive() ? castVideo : null),
       containerOf: (video) => detector.containerOf(video),
       actions: {
         adjustSpeed: (video, direction) => run('adjustSpeed', { delta: direction * store.getSettings().speedStep }, { media: video, source: 'overlay' }),
         resetSpeed: (video) => run('resetSpeed', {}, { media: video, source: 'overlay' }),
         toggleTheater: (video) => run('toggleTheater', {}, { media: video, source: 'overlay' }),
+        toggleCast: (video) => run('toggleCast', {}, { media: video, source: 'overlay' }),
+        toggleCastPlay: () => run('castPlayPause', {}, { source: 'overlay' }),
         hideOnSite: () => setOverlayHidden(true),
         savePosition: (position) => {
           store.updateSite({ overlayPos: position });
@@ -202,7 +230,10 @@
         }
       },
       onChange: onMediaChange,
-      onHover: (video) => overlay.setHover(video),
+      onHover: (video) => {
+        noteCastable(video);
+        overlay.setHover(video);
+      },
       onPointerActivity: (video) => overlay.pointerActivity(video)
     });
 
@@ -223,6 +254,13 @@
     speed = null;
     loop = null;
     shots = null;
+    // A running cast is left alone: the device plays by itself, and Chrome's
+    // own media controls can still stop it.
+    stopGuardingLocalPlay();
+    finder?.destroy();
+    finder = null;
+    sender = null;
+    castVideo = null;
   }
 
   function destroy() {
@@ -249,6 +287,9 @@
     try {
       chrome.runtime.onMessage.removeListener(onMessage);
     } catch (_error) {}
+    if (root.commandFromPopup === commandFromPopup) {
+      delete root.commandFromPopup;
+    }
   }
 
   function onHandover(event) {
@@ -325,9 +366,411 @@
       return;
     }
     const target = detector.getTarget();
-    overlay.setPrimary(target && target.tagName === 'VIDEO' ? target : null);
+    const video = target && target.tagName === 'VIDEO' ? target : null;
+    noteCastable(video);
+    overlay.setPrimary(video);
     overlay.refresh();
     scheduleReport();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Casting
+  //
+  // The device plays the stream by itself (see cast-sender.js); this tab is
+  // the remote. While a cast is on, the local video stays paused and the seek,
+  // speed and volume actions go to the device instead.
+  // ---------------------------------------------------------------------------
+
+  const CAST_REASONS = {
+    drm: 'This video is copy-protected, so only the site\'s own app can cast it',
+    gated: 'The device could not load this video. The site only serves the stream to its own pages.',
+    none: 'This player can only be cast with the site\'s own Cast button'
+  };
+
+  // Chrome is only asked about cast devices once the user is dealing with a
+  // video that could actually be cast.
+  function noteCastable(video) {
+    if (video && sender && finder && finder.hasCandidate(video)) {
+      sender.watchDevices();
+    }
+  }
+
+  // Whether to put a Cast button on the bar. Chrome only looks for devices
+  // once the user has opened a cast dialog in this browser session, so for
+  // someone who has cast before the button does not wait for that.
+  function castOffered(video) {
+    if (!sender || !finder || !video) {
+      return false;
+    }
+    if (castVideo === video && sender.isActive()) {
+      return true;
+    }
+    return finder.hasCandidate(video) && sender.isSupported() && (sender.hasDevices() || store.hasCast());
+  }
+
+  function castStateFor(video) {
+    if (!sender || !video || castVideo !== video || !sender.isActive()) {
+      return 'idle';
+    }
+    return sender.getStatus().phase === 'casting' ? 'connected' : 'connecting';
+  }
+
+  // The detail is a short technical trace, there so a failure can be reported
+  // usefully. The popup keeps the message after it has faded from the video.
+  function castInfo(video) {
+    const state = castStateFor(video);
+    if (state === 'idle') {
+      return { state };
+    }
+    const status = sender.getStatus();
+    return {
+      state,
+      device: status.deviceName,
+      playing: status.playerState === 'PLAYING' || status.playerState === 'BUFFERING',
+      rate: status.rate
+    };
+  }
+
+  const castDeviceName = () => (sender && sender.getStatus().deviceName) || 'the device';
+
+  // Ends the cast because the user asked, or after a failure that has already
+  // been explained.
+  function stopCast() {
+    castStopAsked = true;
+    sender.stop();
+  }
+
+  // Play / pause on the device. False when nothing is being cast from here,
+  // so that the key or click goes on to the page.
+  function toggleDevicePlay() {
+    if (!sender || !castVideo || sender.getStatus().phase !== 'casting') {
+      return false;
+    }
+    const state = sender.getStatus().playerState;
+    if (state === 'PLAYING' || state === 'BUFFERING') {
+      sender.pause();
+      showHud(`Paused on ${castDeviceName()}`, castVideo);
+    } else {
+      sender.play();
+      showHud(`Playing on ${castDeviceName()}`, castVideo);
+    }
+    overlay?.refresh();
+    scheduleReport();
+    return true;
+  }
+
+  function castFailed(video, message, detail) {
+    castProblem = detail ? `${message} (${detail})` : message;
+    showHud(castProblem, video, true);
+    scheduleReport();
+  }
+
+  const summarize = (label, checks) => `${label}: ${[...new Set(checks)].join(', ') || 'no answer'}`;
+
+  // Works out which address to give the device. First the service worker asks
+  // for each candidate the way a device would, with no cookies and no page
+  // behind the request. If that gets nowhere, this page asks the way its own
+  // player does: that at least tells which candidate is the video, and the
+  // device is then handed that one and is itself the judge of whether it can
+  // load it. A check that fails here must not be the last word, because it is
+  // only an imitation of the device's request.
+  async function resolveStream(video, candidates) {
+    const urls = candidates.map((candidate) => candidate.url);
+    const live = video.duration === Infinity;
+
+    const direct = await send({ type: 'VP_CAST_PROBE', urls, duration: live ? 'live' : video.duration });
+    if (direct && direct.stream) {
+      return { stream: direct.stream, note: '' };
+    }
+    const directNote = summarize('direct', (direct && direct.checks) || []);
+    if (direct && direct.reason === 'drm') {
+      return { stream: null, reason: 'drm', note: directNote };
+    }
+
+    const seen = await Promise.all(urls.map((url) => core.inspectStream(url)));
+    const pick = core.pickStream(seen, live ? Infinity : video.duration);
+    const note = `${directNote}; ${summarize('page', seen.map((stream) => (stream.ok ? (stream.drm ? 'protected' : 'ok') : stream.error)))}`;
+    if (pick.reason === 'drm') {
+      return { stream: null, reason: 'drm', note };
+    }
+    // If even the page could not read one, the first address found is usually
+    // the main playlist.
+    return { stream: pick.stream || { ...candidates[0], ok: true }, gated: true, note };
+  }
+
+  function toggleCast(video) {
+    if (sender.isActive()) {
+      stopCast();
+      return;
+    }
+    const candidates = finder.candidates(video);
+    if (candidates.length === 0) {
+      castFailed(video, CAST_REASONS.none);
+      return;
+    }
+
+    castVideo = video;
+    castGated = null;
+    castProblem = '';
+    castStopAsked = false;
+    // Right here, inside the key press or click: Chrome only opens its
+    // device picker from a user gesture.
+    const beginning = sender.begin();
+    // Meanwhile, work out which stream to send.
+    const resolving = resolveStream(video, candidates).catch(() => (
+      { stream: { ...candidates[0], ok: true }, gated: true, note: 'check failed' }
+    ));
+
+    Promise.all([beginning, resolving]).then(([session, resolved]) => {
+      if (destroyed || !sender) {
+        return;
+      }
+      if (!session.ok) {
+        castVideo = null;
+        if (!session.dismissed) {
+          castFailed(video, session.message, session.detail);
+        }
+        overlay?.refresh();
+        scheduleReport();
+        return;
+      }
+
+      let stream = resolved.stream;
+      if (!stream) {
+        castFailed(video, CAST_REASONS[resolved.reason] || CAST_REASONS.none, resolved.note);
+        stopCast();
+        return;
+      }
+      castGated = resolved.gated ? resolved.note : null;
+      const declared = candidates.find((candidate) => candidate.url === stream.url);
+      if (declared && declared.contentType && !stream.contentType) {
+        stream = { ...stream, contentType: declared.contentType };
+      }
+
+      const info = core.castMediaInfo(stream, {
+        title: (navigator.mediaSession && navigator.mediaSession.metadata && navigator.mediaSession.metadata.title) || document.title,
+        poster: video.poster
+      });
+      sender.load(info, { currentTime: stream.live ? undefined : video.currentTime }).then((result) => {
+        if (destroyed || !sender) {
+          return;
+        }
+        if (!result.ok) {
+          castFailed(
+            video,
+            castGated === null ? result.message : CAST_REASONS.gated,
+            [result.detail, castGated].filter(Boolean).join('; ')
+          );
+          stopCast();
+          return;
+        }
+        // The device plays from here on.
+        castStartedAt = Date.now();
+        video.pause();
+        guardLocalPlay(video);
+        store.markCast();
+        showHud(`Casting to ${castDeviceName()}`, video);
+        overlay?.refresh();
+        scheduleReport();
+      });
+    });
+  }
+
+  // While casting, the video in this tab stays paused: the device has the
+  // picture and the sound. A site's player does not know that and shows the
+  // video as paused, so people press its play (or "resume") button. That press
+  // must never interrupt the device. It starts the device if it was paused and
+  // otherwise changes nothing. Pausing the device is done from the bar, the
+  // popup or the Space key.
+  function guardLocalPlay(video) {
+    stopGuardingLocalPlay();
+    castPlayGuard = new AbortController();
+    let forced = [];
+    video.addEventListener('play', () => {
+      if (!sender || castVideo !== video || sender.getStatus().phase !== 'casting' || castMutedLocal !== null) {
+        return;
+      }
+      const time = Date.now();
+      forced = forced.filter((at) => time - at < 3000);
+      if (forced.length >= 5) {
+        // A player that restarts itself every time it is paused. Pausing it
+        // again would only spin; let it run without sound instead.
+        castMutedLocal = video.muted;
+        video.muted = true;
+        return;
+      }
+      forced.push(time);
+      video.pause();
+
+      if (navigator.userActivation && navigator.userActivation.isActive) {
+        if (sender.getStatus().playerState === 'PAUSED') {
+          sender.play();
+        }
+        showHud(`Playing on ${castDeviceName()}`, video);
+      }
+    }, { signal: castPlayGuard.signal });
+  }
+
+  function stopGuardingLocalPlay() {
+    if (castPlayGuard) {
+      castPlayGuard.abort();
+      castPlayGuard = null;
+    }
+  }
+
+  function onCastEvent(type, detail) {
+    if (!active || !sender) {
+      return;
+    }
+    switch (type) {
+      case 'phase':
+        if (detail === 'launching') {
+          showHud('Starting the player on the device…', castVideo);
+        }
+        break;
+      case 'idle':
+        // The device stopped playing by itself: FINISHED, ERROR, CANCELLED or
+        // INTERRUPTED. Only the first two end the cast.
+        if (detail === 'ERROR') {
+          castFailed(
+            castVideo,
+            castGated === null ? root.castSender.MESSAGES.load : CAST_REASONS.gated,
+            ['player error', castTrace(), castGated].filter(Boolean).join('; ')
+          );
+          stopCast();
+        } else if (detail === 'FINISHED') {
+          const video = castVideo;
+          const status = sender.getStatus();
+          const early = video && Number.isFinite(video.duration)
+            && video.duration - status.currentTime > Math.max(10, video.duration * 0.05);
+          if (early) {
+            // The device says the video is over long before its end: it was
+            // given something else (a clip, an advert) or lost the stream.
+            castFailed(video, `${castDeviceName()} stopped early, as if the video were over`, `finished; ${castTrace()}`);
+          } else {
+            castFinished = true;
+            showHud(`Finished on ${castDeviceName()}`, video);
+          }
+          stopCast();
+        }
+        return;
+      case 'ended':
+        castEnded(detail);
+        break;
+      default:
+        break;
+    }
+    overlay?.refresh();
+    scheduleReport();
+  }
+
+  // Where the cast stands, in a few words, for a failure message.
+  function castTrace() {
+    const status = sender.getStatus();
+    const seconds = Math.round((Date.now() - castStartedAt) / 1000);
+    return `${String(status.playerState || 'no state').toLowerCase()} at ${core.formatTime(status.currentTime)} after ${seconds}s`;
+  }
+
+  function castEnded({ reason, last }) {
+    const video = castVideo;
+    const asked = castStopAsked;
+    const finished = castFinished;
+    castVideo = null;
+    castStopAsked = false;
+    castFinished = false;
+    stopGuardingLocalPlay();
+    if (video && castMutedLocal !== null) {
+      video.muted = castMutedLocal;
+    }
+    castMutedLocal = null;
+    if (!video || last.phase !== 'casting') {
+      return;
+    }
+
+    if (asked) {
+      // Stopped from here. Carry on from where the device got to (unless a
+      // failure was just reported, in which case its position means nothing).
+      if (!castProblem && last.currentTime > 0 && Number.isFinite(video.duration)) {
+        try {
+          video.currentTime = Math.min(last.currentTime, video.duration);
+        } catch (_error) {}
+      }
+      if (!castProblem && !finished) {
+        showHud('Casting stopped', video);
+      }
+      return;
+    }
+
+    // Not from here: the device, Chrome's own controls or another app ended
+    // it, or the connection dropped. Say so, with what is known.
+    const seconds = Math.round((Date.now() - castStartedAt) / 1000);
+    const trace = `${reason}; ${String(last.playerState || 'no state').toLowerCase()} at ${core.formatTime(last.currentTime)} after ${seconds}s`;
+    if (reason === 'stopped') {
+      if (last.currentTime > 0 && Number.isFinite(video.duration)) {
+        try {
+          video.currentTime = Math.min(last.currentTime, video.duration);
+        } catch (_error) {}
+      }
+      castFailed(video, 'Casting was stopped from the device or from Chrome', trace);
+    } else {
+      castFailed(video, root.castSender.MESSAGES.lost, trace);
+    }
+  }
+
+  // An action while casting, sent to the device instead of the local video.
+  // Returns null for actions that still belong to the local video.
+  function runOnDevice(name, args, media, settings) {
+    const state = sender.getStatus();
+    switch (name) {
+      case 'seek': {
+        const delta = Number(args.delta) || 0;
+        const time = Math.max(0, state.currentTime + delta);
+        sender.seekTo(time);
+        showHud(`${delta < 0 ? '−' : '+'}${Math.abs(delta)}s  ·  ${core.formatTime(time)}`, media);
+        return true;
+      }
+      case 'adjustSpeed':
+      case 'setSpeed':
+      case 'resetSpeed':
+      case 'toggleSpeed': {
+        if (!settings.speedEnabled) {
+          return false;
+        }
+        let rate = 1;
+        if (name === 'adjustSpeed') {
+          rate = state.rate + (Number(args.delta) || 0);
+        } else if (name === 'setSpeed') {
+          rate = Number(args.value) || 1;
+        } else if (name === 'toggleSpeed' && core.ratesEqual(state.rate, 1)) {
+          rate = store.getRememberedSpeed() ?? settings.preferredSpeed;
+        }
+        // The cast player takes half to double speed.
+        rate = core.clamp(core.round(rate, 2), 0.5, 2);
+        sender.setRate(rate);
+        // Shown a moment later, as the speed the device says it is playing
+        // at: it may not take every speed, or any.
+        setTimeout(() => {
+          if (sender && sender.getStatus().phase === 'casting') {
+            showHud(`${core.formatRate(sender.getStatus().rate)} on the device`, media);
+            scheduleReport();
+          }
+        }, 600);
+        return true;
+      }
+      case 'adjustVolume': {
+        if (state.volume === null) {
+          // Never guess: a wrong guess could be a jump to half volume.
+          showHud('The device has not reported its volume', media);
+          return true;
+        }
+        const level = core.clamp(core.round(state.volume + (args.direction < 0 ? -0.05 : 0.05), 2), 0, 1);
+        sender.setDeviceVolume(level);
+        showHud(`Device volume ${Math.round(level * 100)}%`, media);
+        return true;
+      }
+      default:
+        return null;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -357,6 +800,9 @@
     if (name === 'exitTheater') {
       return display.deactivate();
     }
+    if (name === 'castPlayPause') {
+      return toggleDevicePlay();
+    }
     if (name === 'toggleOverlay') {
       if (!settings.overlayEnabled) {
         return false;
@@ -373,6 +819,15 @@
     if (context.source && context.source !== 'key') {
       // Popup, toolbar command or the on-video bar: the user aimed at this one.
       detector.markEngaged(media);
+    }
+
+    if (castVideo === media && name !== 'toggleCast' && sender.getStatus().phase === 'casting') {
+      const onDevice = runOnDevice(name, args, media, settings);
+      if (onDevice !== null) {
+        overlay.refresh();
+        scheduleReport();
+        return onDevice;
+      }
     }
 
     let handled = true;
@@ -440,12 +895,19 @@
         }
         shots.captureFrame(video).then((result) => showHud(result.message, media, !result.ok));
         break;
+      case 'toggleCast':
+        if (!video) {
+          return false;
+        }
+        toggleCast(video);
+        break;
       case 'toggleLoop':
         showHud(describeLoop(loop.toggle(media)), media);
         break;
-      case 'adjustBoost':
-        audio.adjustBoost(media, Number(args.delta) || 0).then((result) => {
-          showHud(result.ok ? `Volume ${Math.round(result.boost * 100)}%` : result.message, media, !result.ok);
+      case 'adjustVolume':
+        audio.stepLevel(media, args.direction < 0 ? -1 : 1).then((result) => {
+          showHud(result.ok ? `Volume ${Math.round(result.level * 100)}%` : result.message, media, !result.ok);
+          scheduleReport();
         });
         break;
       default:
@@ -527,12 +989,16 @@
         return ['togglePip', {}];
       case 'screenshot':
         return ['screenshot', {}];
+      case 'toggleCast':
+        return ['toggleCast', {}];
+      case 'castPlayPause':
+        return ['castPlayPause', {}];
       case 'toggleOverlay':
         return settings.overlayEnabled ? ['toggleOverlay', {}] : null;
       case 'boostVolumeUp':
-        return ['adjustBoost', { delta: BOOST_STEP }];
+        return ['adjustVolume', { direction: 1 }];
       case 'boostVolumeDown':
-        return ['adjustBoost', { delta: -BOOST_STEP }];
+        return ['adjustVolume', { direction: -1 }];
       default:
         return null;
     }
@@ -549,6 +1015,12 @@
       return false;
     }
     const [name, args] = call;
+
+    if (name === 'castPlayPause') {
+      // Its key (Space by default) is the page's own play key. It is only
+      // taken while this frame is casting, and never sent to another frame.
+      return toggleDevicePlay();
+    }
 
     const route = routeFor(name);
     if (route === 'local') {
@@ -707,6 +1179,9 @@
   function describe() {
     const all = active ? detector.getAll() : [];
     const media = active ? detector.getTarget({ explicit: true }) : null;
+    const video = media && media.tagName === 'VIDEO' ? media : null;
+    noteCastable(video);
+    const castState = castStateFor(video);
     return {
       ok: true,
       siteKey,
@@ -717,9 +1192,17 @@
       kind: media ? media.tagName.toLowerCase() : null,
       rate: media ? media.playbackRate : 1,
       paused: media ? media.paused : true,
-      boost: media ? audio.getBoost(media) : 1,
+      volume: media ? audio.getLevel(media) : 1,
+      muted: media ? media.muted : false,
       theater: active ? display.isActive() : false,
-      pip: !!media && document.pictureInPictureElement === media
+      pip: !!media && document.pictureInPictureElement === media,
+      // The popup lists Cast for any video with a stream a device could
+      // load: asking is what makes Chrome look for devices.
+      castAvailable: !!video && (castState !== 'idle' || (finder.hasCandidate(video) && sender.isSupported())),
+      castState,
+      castDevice: castState === 'idle' ? '' : sender.getStatus().deviceName,
+      castPlaying: castState === 'connected' && castInfo(video).playing,
+      castProblem
     };
   }
 
@@ -740,13 +1223,21 @@
       expandedFrame: active ? display.hasExpandedFrame() : false,
       hasTarget: !!target,
       targetId: target ? target.id : null,
+      cast: sender ? { status: sender.getStatus(), problem: castProblem, trace: sender.getTrace() } : null,
       media: active ? detector.getAll().map((media) => ({
         id: media.id,
         tag: media.tagName,
         rate: media.playbackRate,
         ...detector.describe(media),
         boost: audio.getBoost(media),
-        abLoop: loop.get(media)
+        level: audio.getLevel(media),
+        abLoop: loop.get(media),
+        cast: {
+          state: castStateFor(media),
+          candidates: finder.candidates(media).map((candidate) => candidate.kind),
+          offered: castOffered(media),
+          devices: sender.hasDevices()
+        }
       })) : []
     };
   }

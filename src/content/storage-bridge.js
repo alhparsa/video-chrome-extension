@@ -5,6 +5,7 @@
  *   global        - settings object (see core.normalizeSettings)
  *   site:<host>   - per-site overrides { speed?, overlayHidden?, overlayPos? }
  *   lastSpeed     - last speed set anywhere, used by the "everywhere" memory mode
+ *   castUsed      - true once the user has cast a video with the extension
  *
  * A frame only reads its own site record, and only ever writes site:<host> and
  * lastSpeed, so tabs on different sites cannot clobber each other.
@@ -20,6 +21,7 @@
     let settings = core.normalizeSettings(null);
     let site = {};
     let lastSpeed = null;
+    let castUsed = false;
     let disposed = false;
 
     const writeSite = core.debounce(() => {
@@ -57,6 +59,9 @@
         lastSpeed = normalizeLastSpeed(changes.lastSpeed.newValue);
         changed.lastSpeed = true;
       }
+      if (changes.castUsed) {
+        castUsed = changes.castUsed.newValue === true;
+      }
       if (changed.settings || changed.site || changed.lastSpeed) {
         notify(changed);
       }
@@ -64,12 +69,13 @@
 
     function load() {
       return new Promise((resolve) => {
-        const run = guard(() => chrome.storage.local.get(['global', siteStorageKey, 'lastSpeed']));
+        const run = guard(() => chrome.storage.local.get(['global', siteStorageKey, 'lastSpeed', 'castUsed']));
         Promise.resolve(run).then((stored) => {
           if (stored) {
             settings = core.normalizeSettings(stored.global);
             site = core.normalizeSite(stored[siteStorageKey]);
             lastSpeed = normalizeLastSpeed(stored.lastSpeed);
+            castUsed = stored.castUsed === true;
           }
           guard(() => chrome.storage.onChanged.addListener(onChanged));
           resolve();
@@ -178,6 +184,15 @@
       getSite: () => site,
       getRememberedSpeed,
       rememberSpeed,
+      // Whether the user has ever cast with this extension: from then on the
+      // Cast button is shown without waiting for Chrome to find a device.
+      hasCast: () => castUsed,
+      markCast() {
+        if (!castUsed) {
+          castUsed = true;
+          guard(() => chrome.storage.local.set({ castUsed: true }));
+        }
+      },
       updateSite,
       subscribe(listener) {
         subscribers.add(listener);

@@ -24,6 +24,7 @@
   const OCCLUSION_CHECK_MS = 300;
   const HUD_MS = 1100;
   const HUD_LONG_MS = 4200;
+  const HUD_MAX_MS = 10000;
 
   const HOST_STYLE = [
     'all: initial',
@@ -145,16 +146,31 @@
       font-variant-numeric: tabular-nums;
     }
     .speed[data-changed="true"],
-    .theater[data-active="true"] { background: #2360ff; }
+    .theater[data-active="true"],
+    .cast[data-active="true"] { background: #2360ff; }
     .speed[data-changed="true"]:hover,
-    .theater[data-active="true"]:hover { background: #3a72ff; }
+    .theater[data-active="true"]:hover,
+    .cast[data-active="true"]:hover { background: #3a72ff; }
 
     svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
     .close { color: rgba(255, 255, 255, 0.7); }
     .close:hover { color: #fff; }
+    .label[hidden] { display: none; }
+    .label {
+      max-width: 150px;
+      padding: 0 8px 0 4px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.85);
+    }
 
     .hud {
-      max-width: min(420px, 80vw);
+      /* Sized to its text. Without this an absolutely placed box shrinks to
+         whatever room its container happens to have, which can be none. */
+      width: max-content;
+      max-width: min(420px, calc(100vw - 16px));
       padding: 8px 12px;
       border-radius: 8px;
       font-size: 14px;
@@ -168,9 +184,12 @@
 
   const ICON_THEATER = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2H2v4M10 2h4v4M6 14H2v-4M10 14h4v-4"/></svg>';
   const ICON_EXIT_THEATER = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h4V2M14 6h-4V2M2 10h4v4M14 10h-4v4"/></svg>';
+  const ICON_CAST = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.5V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H9.5M2 8a5 5 0 0 1 5 5M2 10.5A2.5 2.5 0 0 1 4.5 13M2 13h.01"/></svg>';
+  const ICON_PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor"/></svg>';
+  const ICON_PAUSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5v9M10.5 3.5v9" stroke-width="2.4"/></svg>';
   const ICON_CLOSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
 
-  function createOverlayUI({ getSettings, getSite, isBlocked, isTheaterVideo, containerOf, actions }) {
+  function createOverlayUI({ getSettings, getSite, isBlocked, isTheaterVideo, isCastOffered, getCast, getCastVideo, containerOf, actions }) {
     let disposed = false;
     let host = null;
     let layer = null;
@@ -232,10 +251,13 @@
       bar.dataset.mode = 'hidden';
       bar.innerHTML = `
         <span class="grip" title="Drag to move. Double-click to reset the position."></span>
+        <button type="button" class="device" tabindex="-1" hidden>${ICON_PAUSE}</button>
+        <span class="label" hidden></span>
         <button type="button" class="step minus" tabindex="-1" title="Slower">−</button>
         <button type="button" class="speed" tabindex="-1" title="Reset to 1×">1.00×</button>
         <button type="button" class="step plus" tabindex="-1" title="Faster">+</button>
         <button type="button" class="theater" tabindex="-1" title="Theater mode">${ICON_THEATER}</button>
+        <button type="button" class="cast" tabindex="-1" title="Cast to a device" hidden>${ICON_CAST}</button>
         <button type="button" class="close" tabindex="-1" title="Hide these controls on this site">${ICON_CLOSE}</button>
       `;
 
@@ -248,10 +270,13 @@
 
       elements = {
         grip: bar.querySelector('.grip'),
+        device: bar.querySelector('.device'),
+        label: bar.querySelector('.label'),
         minus: bar.querySelector('.minus'),
         speed: bar.querySelector('.speed'),
         plus: bar.querySelector('.plus'),
         theater: bar.querySelector('.theater'),
+        cast: bar.querySelector('.cast'),
         close: bar.querySelector('.close')
       };
 
@@ -327,6 +352,8 @@
       elements.plus.addEventListener('click', () => withTarget((video) => actions.adjustSpeed(video, 1)));
       elements.speed.addEventListener('click', () => withTarget((video) => actions.resetSpeed(video)));
       elements.theater.addEventListener('click', () => withTarget((video) => actions.toggleTheater(video)));
+      elements.cast.addEventListener('click', () => withTarget((video) => actions.toggleCast(video)));
+      elements.device.addEventListener('click', () => withTarget((video) => actions.toggleCastPlay(video)));
       elements.close.addEventListener('click', () => actions.hideOnSite());
       elements.grip.addEventListener('dblclick', () => actions.savePosition(null));
 
@@ -479,6 +506,11 @@
         } else if (usable(hoverVideo) && (pointerActive || overBar)) {
           nextMode = 'full';
           nextTarget = hoverVideo;
+        } else if (usable(getCastVideo && getCastVideo())) {
+          // While a video is being cast its controls stay up: the video here
+          // is paused, and the bar is what says so and controls the device.
+          nextMode = 'full';
+          nextTarget = getCastVideo();
         } else if (
           settings.overlayBadge && settings.speedEnabled && usable(primaryVideo) &&
           !core.ratesEqual(primaryVideo.playbackRate, 1)
@@ -518,7 +550,10 @@
         return;
       }
       const settings = getSettings();
-      const rate = target.playbackRate;
+      const cast = (getCast && getCast(target)) || { state: 'idle' };
+      const casting = cast.state === 'connected' || cast.state === 'connecting';
+      // While casting, the speed shown is the device's.
+      const rate = cast.state === 'connected' ? cast.rate : target.playbackRate;
       const theater = !!isTheaterVideo(target);
 
       elements.speed.textContent = core.formatRate(rate);
@@ -529,6 +564,24 @@
       elements.theater.hidden = !settings.fullWindowEnabled;
       elements.theater.dataset.active = theater ? 'true' : 'false';
       elements.theater.title = theater ? 'Exit theater mode' : 'Theater mode';
+      elements.cast.hidden = !(isCastOffered && isCastOffered(target));
+      elements.cast.dataset.active = casting ? 'true' : 'false';
+      elements.cast.title = casting ? 'Stop casting' : 'Cast to a device';
+
+      // While casting: the device's name, and play / pause for the device.
+      const device = cast.device || 'the device';
+      elements.label.hidden = !casting;
+      elements.label.textContent = cast.state === 'connected' ? device : 'Connecting…';
+      elements.device.hidden = cast.state !== 'connected';
+      if (cast.state === 'connected') {
+        const wanted = cast.playing ? 'pause' : 'play';
+        if (elements.device.dataset.icon !== wanted) {
+          elements.device.dataset.icon = wanted;
+          elements.device.innerHTML = cast.playing ? ICON_PAUSE : ICON_PLAY;
+        }
+        elements.device.title = cast.playing ? `Pause on ${device}` : `Play on ${device}`;
+      }
+
       const icon = theater ? ICON_EXIT_THEATER : ICON_THEATER;
       if (elements.theater.dataset.icon !== (theater ? 'exit' : 'enter')) {
         elements.theater.dataset.icon = theater ? 'exit' : 'enter';
@@ -756,7 +809,8 @@
         if (hud) {
           hud.dataset.shown = 'false';
         }
-      }, important ? HUD_LONG_MS : HUD_MS);
+        // Long messages (the ones that explain a failure) get time to be read.
+      }, important ? core.clamp(text.length * 60, HUD_LONG_MS, HUD_MAX_MS) : HUD_MS);
     }
 
     function isOwnEvent(event) {
@@ -809,8 +863,12 @@
         width: bar ? bar.offsetWidth : 0,
         height: bar ? bar.offsetHeight : 0,
         speedText: elements ? elements.speed.textContent : '',
+        labelText: elements && !elements.label.hidden ? elements.label.textContent : '',
         theaterActive: elements ? elements.theater.dataset.active === 'true' : false,
         hudText: hud && hud.dataset.shown === 'true' ? hud.textContent : '',
+        hudRect: hud && hud.dataset.shown === 'true'
+          ? (({ left, top, width, height }) => ({ x: left, y: top, width, height }))(hud.getBoundingClientRect())
+          : null,
         hostConnected: !!host && host.isConnected,
         rects: elements ? Object.fromEntries(Object.entries(elements).map(([name, element]) => {
           const rect = element.getBoundingClientRect();

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Stream player</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { margin: 0; padding: 24px; font-family: system-ui, sans-serif; }
+    #player { width: 640px; height: 360px; background: #000; }
+    video { width: 100%; height: 100%; display: block; }
+  </style>
+</head>
+<body>
+  <!--
+    Behaves like a streaming site's player: it downloads manifests, then feeds
+    the video through a blob: URL, so the <video> has no address a cast device
+    could load. ?manifests= chooses what it downloads first:
+      hls   an advert playlist, then the film's master playlist and one quality
+      drm   a FairPlay-protected playlist
+      gated the film's playlist from a host that only answers its own pages
+      none  nothing (a player that fetches raw segments, like YouTube)
+  -->
+  <div id="player"><video id="v" playsinline></video></div>
+  <button id="play">Play</button>
+  <script>
+    const mode = new URLSearchParams(location.search).get('manifests') || 'hls';
+    const video = document.getElementById('v');
+    const get = (path) => fetch(path).then((response) => response.text());
+
+    window.__loaded = (async () => {
+      if (mode === 'hls') {
+        await get('hls/ad.m3u8');
+        await get('hls/master.m3u8');
+        await get('hls/low.m3u8');
+      } else if (mode === 'drm') {
+        await get('hls/protected.m3u8');
+      } else if (mode === 'gated') {
+        await get('hls/ad.m3u8?gate=referer');
+        await get('hls/master.m3u8?gate=referer');
+      }
+      const blob = await fetch('media/clip.webm').then((response) => response.blob());
+      video.src = URL.createObjectURL(blob);
+    })();
+
+    document.getElementById('play').addEventListener('click', async () => {
+      await window.__loaded;
+      video.play();
+    });
+  </script>
+</body>
+</html>

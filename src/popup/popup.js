@@ -9,7 +9,6 @@
   const $ = (id) => document.getElementById(id);
 
   const POLL_MS = 1000;
-  const BOOST_STEP = 0.25;
   const isMac = /mac/i.test(navigator.userAgentData?.platform || navigator.platform || '');
 
   let tabId = null;
@@ -44,9 +43,11 @@
     $('faster-btn').addEventListener('click', () => command('adjustSpeed', { delta: settings.speedStep }));
     $('fullwindow-btn').addEventListener('click', () => command('toggleTheater'));
     $('pip-btn').addEventListener('click', () => commandThenRefresh('togglePip'));
+    $('cast-btn').addEventListener('click', castFromPopup);
+    $('cast-play-btn').addEventListener('click', () => commandThenRefresh('castPlayPause'));
     $('screenshot-btn').addEventListener('click', () => command('screenshot'));
-    $('boost-down-btn').addEventListener('click', () => commandThenRefresh('adjustBoost', { delta: -BOOST_STEP }));
-    $('boost-up-btn').addEventListener('click', () => commandThenRefresh('adjustBoost', { delta: BOOST_STEP }));
+    $('boost-down-btn').addEventListener('click', () => commandThenRefresh('adjustVolume', { direction: -1 }));
+    $('boost-up-btn').addEventListener('click', () => commandThenRefresh('adjustVolume', { direction: 1 }));
     $('forget-btn').addEventListener('click', forgetSpeed);
     $('settings-btn').addEventListener('click', () => chrome.runtime.openOptionsPage());
 
@@ -109,7 +110,23 @@
     }
   }
 
-  // Picture in picture and volume boost finish after the reply is sent.
+  // Chrome opens its cast device picker only from a user gesture. A message
+  // does not carry this click into the page, but a function run in the frame
+  // from this click does, so the command goes that way. Chrome's picker then
+  // takes the focus and closes this popup, which is fine: the page owns the
+  // cast from here.
+  async function castFromPopup() {
+    if (tabId === null) {
+      return;
+    }
+    await chrome.scripting.executeScript({
+      target: { tabId, frameIds: [frameId] },
+      func: () => globalThis.VelocityPlayer?.commandFromPopup?.('toggleCast')
+    }).catch(() => null);
+    setTimeout(refresh, 500);
+  }
+
+  // Picture in picture and volume changes finish after the reply is sent.
   async function commandThenRefresh(action, args) {
     await command(action, args);
     setTimeout(refresh, 500);
@@ -215,8 +232,21 @@
     $('pip-btn').setAttribute('aria-pressed', String(!!state.pip));
     $('screenshot-btn').disabled = !state.hasVideo;
 
-    $('boost-text').textContent = `${Math.round((state.boost || 1) * 100)}%`;
-    $('boost-down-btn').disabled = (state.boost || 1) <= 1;
+    // Listed for videos with a stream a cast device could load by itself.
+    const casting = state.castState === 'connected';
+    $('cast-btn').hidden = !state.castAvailable;
+    $('cast-btn').setAttribute('aria-pressed', String(casting));
+    $('cast-label').textContent = casting ? `Stop casting to ${state.castDevice || 'the device'}`
+      : state.castState === 'connecting' ? 'Connecting… (click to cancel)' : 'Cast to a device';
+    $('cast-play-btn').hidden = !casting;
+    $('cast-play-label').textContent = `${state.castPlaying ? 'Pause' : 'Play'} on ${state.castDevice || 'the device'}`;
+    $('cast-problem').textContent = state.castProblem || '';
+    $('cast-problem').hidden = !state.castAvailable || !state.castProblem;
+
+    const volume = typeof state.volume === 'number' ? state.volume : 1;
+    $('boost-text').textContent = state.muted ? 'Muted' : `${Math.round(volume * 100)}%`;
+    $('boost-down-btn').disabled = volume <= 0;
+    $('boost-up-btn').disabled = volume >= core.MAX_VOLUME && !state.muted;
 
     for (const label of document.querySelectorAll('[data-shortcut]')) {
       label.textContent = core.formatCombo(settings.shortcuts[label.dataset.shortcut], { mac: isMac });

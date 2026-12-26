@@ -26,9 +26,12 @@
     { id: 'toggleFullWindow', label: 'Theater mode', group: 'View', repeat: false, combo: 'KeyF' },
     { id: 'togglePictureInPicture', label: 'Picture in picture', group: 'View', repeat: false, combo: 'KeyP' },
     { id: 'screenshot', label: 'Save a screenshot', group: 'View', repeat: false, combo: 'KeyX' },
+    { id: 'toggleCast', label: 'Cast to a device', group: 'View', repeat: false, combo: 'Shift+KeyC' },
+    // Only takes the key while a cast is running; otherwise it is the page's.
+    { id: 'castPlayPause', label: 'Play / pause on the cast device', group: 'View', repeat: false, combo: 'Space' },
     { id: 'toggleOverlay', label: 'Show / hide on-video controls', group: 'View', repeat: false, combo: 'KeyV' },
-    { id: 'boostVolumeUp', label: 'Volume boost up', group: 'Audio', repeat: true, combo: 'KeyQ' },
-    { id: 'boostVolumeDown', label: 'Volume boost down', group: 'Audio', repeat: true, combo: 'KeyW' }
+    { id: 'boostVolumeUp', label: 'Volume up (to 400%)', group: 'Audio', repeat: true, combo: 'KeyQ' },
+    { id: 'boostVolumeDown', label: 'Volume down (to 0%)', group: 'Audio', repeat: true, combo: 'KeyW' }
   ]);
 
   const ACTION_BY_ID = new Map(SHORTCUT_ACTIONS.map((action) => [action.id, action]));
@@ -492,6 +495,20 @@
     return `${(Number.isFinite(number) && number > 0 ? number : 1).toFixed(2)}×`;
   }
 
+  // Volume is one scale from 0 (silent) to MAX_VOLUME (400%). Up to 100% it is
+  // the media element's own volume, in steps of 10%; above that it is a boost,
+  // in steps of 25%.
+  const MAX_VOLUME = 4;
+
+  function stepVolume(current, direction) {
+    const level = clamp(Number(current) || 0, 0, MAX_VOLUME);
+    const snap = (value, step) => round(Math.round(value / step) * step, 2);
+    if (direction > 0) {
+      return level < 1 ? Math.min(1, snap(level + 0.1, 0.1)) : Math.min(MAX_VOLUME, snap(level + 0.25, 0.25));
+    }
+    return level > 1 ? Math.max(1, snap(level - 0.25, 0.25)) : Math.max(0, snap(level - 0.1, 0.1));
+  }
+
   function formatTime(seconds) {
     const total = Math.max(0, Math.floor(Number(seconds) || 0));
     const hours = Math.floor(total / 3600);
@@ -704,6 +721,310 @@
     return throttled;
   }
 
+  // ---------------------------------------------------------------------------
+  // Casting: working out what a cast device can load by itself
+  // ---------------------------------------------------------------------------
+
+  // Google's Default Media Receiver: the stock player app on every Chromecast.
+  const CAST_APP_ID = 'CC1AD845';
+
+  const FILE_TYPES = {
+    mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska',
+    ogv: 'video/ogg', ogg: 'video/ogg', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac',
+    wav: 'audio/wav', flac: 'audio/flac', opus: 'audio/ogg'
+  };
+
+  function urlExtension(url) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return null;
+      }
+      const match = /\.([a-z0-9]{2,5})$/i.exec(parsed.pathname);
+      return match ? match[1].toLowerCase() : '';
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  // What a URL looks like it points at: an HLS or DASH manifest, a media file,
+  // or nothing recognisable (null). Only http(s) URLs count: a device cannot
+  // fetch a blob: or data: URL that lives inside this browser.
+  function streamKindFromUrl(url) {
+    const extension = urlExtension(url);
+    if (extension === null) {
+      return null;
+    }
+    if (extension === 'm3u8') {
+      return 'hls';
+    }
+    if (extension === 'mpd') {
+      return 'dash';
+    }
+    return Object.hasOwn(FILE_TYPES, extension) ? 'file' : null;
+  }
+
+  function castContentType(kind, url, hint) {
+    if (kind === 'hls') {
+      return 'application/x-mpegURL';
+    }
+    if (kind === 'dash') {
+      return 'application/dash+xml';
+    }
+    const declared = String(hint || '').split(';')[0].trim().toLowerCase();
+    if (/^(video|audio)\/[a-z0-9.+-]+$/.test(declared)) {
+      return declared;
+    }
+    return FILE_TYPES[urlExtension(url) || ''] || 'video/mp4';
+  }
+
+  // Reads an HLS playlist. A master playlist lists its variants; a media
+  // playlist gives the length, whether it is live, the segment format and
+  // whether it is protected. Returns null for anything that is not HLS.
+  function parseHlsPlaylist(text, baseUrl) {
+    const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/).map((line) => line.trim());
+    while (lines.length > 0 && lines[0] === '') {
+      lines.shift();
+    }
+    if (!lines[0] || !lines[0].startsWith('#EXTM3U')) {
+      return null;
+    }
+    // FairPlay and friends: only the site's own player can unlock these.
+    const drm = lines.some((line) => (
+      /^#EXT-X-(SESSION-)?KEY:/.test(line) && (/METHOD=SAMPLE-AES/.test(line) || /KEYFORMAT="(?!identity")/.test(line))
+    ));
+
+    if (lines.some((line) => line.startsWith('#EXT-X-STREAM-INF'))) {
+      const variants = [];
+      for (let index = 0; index < lines.length; index += 1) {
+        if (!lines[index].startsWith('#EXT-X-STREAM-INF')) {
+          continue;
+        }
+        const uri = lines.slice(index + 1).find((line) => line && !line.startsWith('#'));
+        if (uri) {
+          try {
+            variants.push(new URL(uri, baseUrl).href);
+          } catch (_error) {}
+        }
+      }
+      return { type: 'master', variants, drm };
+    }
+
+    let duration = 0;
+    let segments = 0;
+    let fmp4 = false;
+    for (const line of lines) {
+      if (line.startsWith('#EXTINF:')) {
+        duration += Number.parseFloat(line.slice(8)) || 0;
+        segments += 1;
+      } else if (line.startsWith('#EXT-X-MAP')) {
+        fmp4 = true;
+      } else if (line && !line.startsWith('#') && /\.(m4s|mp4|cmfv|cmfa)(\?|$)/i.test(line)) {
+        fmp4 = true;
+      }
+    }
+    return {
+      type: 'media',
+      duration: round(duration, 3),
+      segments,
+      live: !lines.some((line) => line.startsWith('#EXT-X-ENDLIST')),
+      fmp4,
+      drm
+    };
+  }
+
+  // "PT1H2M3.5S" -> seconds, or null.
+  function parseIsoDuration(value) {
+    const match = /^P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/.exec(String(value || '').trim());
+    if (!match || !match.slice(1).some((part) => part !== undefined)) {
+      return null;
+    }
+    const [days, hours, minutes, seconds] = match.slice(1).map((part) => Number(part) || 0);
+    return round(days * 86400 + hours * 3600 + minutes * 60 + seconds, 3);
+  }
+
+  // Reads the few facts needed from a DASH manifest, or null if it is not one.
+  function parseDashManifest(text) {
+    const head = /<MPD[\s>][^>]*>?/.exec(String(text || ''));
+    if (!head) {
+      return null;
+    }
+    const duration = /mediaPresentationDuration\s*=\s*"([^"]+)"/.exec(head[0]);
+    return {
+      duration: duration ? parseIsoDuration(duration[1]) : null,
+      live: /\btype\s*=\s*"dynamic"/.test(head[0]),
+      drm: /<ContentProtection[\s>]/.test(text)
+    };
+  }
+
+  // Chooses which of the streams a page requested belongs to the video being
+  // cast. Pages fetch several (adverts, previews, one playlist per quality),
+  // so the length is the tie-breaker: the stream as long as the video wins,
+  // and among those an adaptive master playlist beats a single quality.
+  // `streams` are in the order they were found. Returns { stream, reason }.
+  function pickStream(streams, videoDuration) {
+    const list = Array.isArray(streams) ? streams : [];
+    const usable = list.filter((stream) => stream && stream.ok && !stream.drm);
+    if (usable.length === 0) {
+      let reason = 'none';
+      if (list.some((stream) => stream && stream.drm)) {
+        reason = 'drm';
+      } else if (list.some((stream) => stream && stream.error === 'forbidden')) {
+        reason = 'forbidden';
+      } else if (list.length > 0) {
+        reason = 'unreachable';
+      }
+      return { stream: null, reason };
+    }
+
+    const quality = (stream) => (stream.master || stream.kind === 'dash' || stream.kind === 'file' ? 0 : 1);
+    const byQuality = (a, b) => quality(a) - quality(b);
+    const length = Number(videoDuration);
+
+    if (Number.isFinite(length) && length > 0) {
+      const tolerance = Math.max(2, length * 0.02);
+      const matching = usable.filter((stream) => (
+        !stream.live && Number.isFinite(stream.duration) && Math.abs(stream.duration - length) <= tolerance
+      ));
+      if (matching.length > 0) {
+        return { stream: [...matching].sort(byQuality)[0], reason: 'duration' };
+      }
+      // Nothing has a matching length: take one whose length is unknown
+      // (a plain file) before one that is clearly something else.
+      const unknown = usable.filter((stream) => !stream.live && !Number.isFinite(stream.duration));
+      if (unknown.length > 0) {
+        return { stream: [...unknown].sort(byQuality)[0], reason: 'unknown-length' };
+      }
+    } else if (length === Infinity) {
+      const live = usable.filter((stream) => stream.live);
+      if (live.length > 0) {
+        return { stream: [...live].sort(byQuality)[0], reason: 'live' };
+      }
+    }
+    return { stream: [...usable].sort(byQuality)[0], reason: 'first' };
+  }
+
+  const STREAM_CHECK_TIMEOUT_MS = 7000;
+  const STREAM_CHECK_MAX_BYTES = 512 * 1024;
+
+  async function readStart(response, limit) {
+    if (!response.body || typeof response.body.getReader !== 'function') {
+      return (await response.text()).slice(0, limit);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let text = '';
+    let size = 0;
+    while (size < limit) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      size += value.byteLength;
+      text += decoder.decode(value, { stream: true });
+    }
+    reader.cancel().catch(() => {});
+    return text;
+  }
+
+  // Requests a stream URL and reads just enough to say what it is: the kind,
+  // the length, whether it is live or protected. `fetchOptions` decides who
+  // is asking: the service worker asks the way a cast device would (no
+  // cookies, no referrer), a page asks the way its own player does.
+  // Resolves { url, ok, kind, ... } and on failure { ok: false, error },
+  // where error is 'forbidden', a status like 'http 404', 'network',
+  // 'timeout' or 'not a stream'.
+  async function inspectStream(url, fetchOptions = {}, depth = 0) {
+    const info = { url, ok: false, kind: streamKindFromUrl(url) };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), STREAM_CHECK_TIMEOUT_MS);
+    try {
+      const response = await fetch(url, { cache: 'no-store', ...fetchOptions, signal: controller.signal });
+      if (!response.ok) {
+        info.error = response.status === 401 || response.status === 403 ? 'forbidden' : `http ${response.status}`;
+        return info;
+      }
+
+      const type = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (/^(video|audio)\//.test(type) && !/mpegurl/.test(type)) {
+        // A media file. The headers are all that is needed; the body is not read.
+        info.kind = 'file';
+        info.contentType = type;
+        info.ok = true;
+        return info;
+      }
+
+      const text = await readStart(response, STREAM_CHECK_MAX_BYTES);
+      const hls = parseHlsPlaylist(text, response.url || url);
+      if (hls) {
+        info.kind = 'hls';
+        info.drm = hls.drm;
+        if (hls.type === 'media') {
+          Object.assign(info, { duration: hls.duration, live: hls.live, fmp4: hls.fmp4, ok: true });
+          return info;
+        }
+        info.master = true;
+        const variant = depth === 0 && hls.variants[0] ? await inspectStream(hls.variants[0], fetchOptions, 1) : null;
+        if (!variant || !variant.ok) {
+          info.error = (variant && variant.error) || 'not a stream';
+          info.drm = info.drm || !!(variant && variant.drm);
+          return info;
+        }
+        Object.assign(info, {
+          duration: variant.duration,
+          live: variant.live,
+          fmp4: variant.fmp4,
+          drm: info.drm || !!variant.drm,
+          ok: true
+        });
+        return info;
+      }
+
+      const dash = parseDashManifest(text);
+      if (dash) {
+        Object.assign(info, { kind: 'dash', duration: dash.duration, live: dash.live, drm: dash.drm, ok: true });
+        return info;
+      }
+
+      if (info.kind === 'file') {
+        // Named like a media file but served with a generic type.
+        info.ok = true;
+        return info;
+      }
+      info.error = 'not a stream';
+      return info;
+    } catch (error) {
+      info.error = error && error.name === 'AbortError' ? 'timeout' : 'network';
+      return info;
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
+  }
+
+  // The "media" part of a Cast LOAD request for a stream.
+  function castMediaInfo(stream, meta = {}) {
+    const media = {
+      contentId: stream.url,
+      contentUrl: stream.url,
+      contentType: castContentType(stream.kind, stream.url, stream.contentType),
+      streamType: stream.live ? 'LIVE' : 'BUFFERED',
+      metadata: { metadataType: 0, title: String(meta.title || '').slice(0, 200) }
+    };
+    if (meta.poster && /^https?:/i.test(meta.poster)) {
+      media.metadata.images = [{ url: meta.poster }];
+    }
+    if (!stream.live && Number.isFinite(stream.duration) && stream.duration > 0) {
+      media.duration = stream.duration;
+    }
+    if (stream.kind === 'hls' && stream.fmp4) {
+      // The receiver assumes MPEG-TS segments unless told otherwise.
+      media.hlsSegmentFormat = 'fmp4';
+      media.hlsVideoSegmentFormat = 'fmp4';
+    }
+    return media;
+  }
+
   const core = {
     SHORTCUT_ACTIONS,
     ACTION_BY_ID,
@@ -713,6 +1034,7 @@
     REMEMBER_MODES,
     MIN_RATE,
     MAX_RATE,
+    MAX_VOLUME,
     SITE_KEY_PREFIX,
     LOCAL_SITE,
     isModifierCode,
@@ -745,7 +1067,17 @@
     stepRate,
     ratesEqual,
     formatRate,
+    stepVolume,
     formatTime,
+    CAST_APP_ID,
+    streamKindFromUrl,
+    castContentType,
+    parseHlsPlaylist,
+    parseIsoDuration,
+    parseDashManifest,
+    pickStream,
+    inspectStream,
+    castMediaInfo,
     isPlaying,
     isAudible,
     isGifLike,

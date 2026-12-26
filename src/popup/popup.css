@@ -87,6 +87,8 @@ button.row:hover:not(:disabled), label.row:hover { background: var(--soft); }
 label.row { cursor: pointer; }
 .row[aria-pressed="true"] { color: var(--accent); font-weight: 600; }
 kbd { font: inherit; font-weight: 400; color: var(--muted); }
+/* Why the last attempt to cast failed. Selectable, so it can be copied. */
+#cast-problem { margin: 0; padding: 2px 16px 10px; color: var(--muted); font-size: 12px; line-height: 1.4; text-wrap: pretty; overflow-wrap: anywhere; user-select: text; }
 
 .mini { display: flex; align-items: center; gap: 4px; }
 .mini button { width: 26px; height: 26px; border-radius: 50%; font-size: 16px; line-height: 1; }

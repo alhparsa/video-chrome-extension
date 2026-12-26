@@ -15,7 +15,7 @@ PRECISION
 - Step forward or back one frame at a time
 - Save the current frame as a PNG
 - Skip back and forward by the number of seconds you set
-- Boost quiet audio beyond 100% on sites that allow it
+- Turn the volume down to 0%, or boost quiet audio up to 400% on sites that allow it
 
 DEFAULT KEYS
 A slower, S faster, D reset, Z switch speed
@@ -23,7 +23,7 @@ Left and Right arrows skip
 F theater mode, P picture in picture
 R set and clear a loop, X save a screenshot
 Comma and period step by frame
-Q and W raise and lower the volume boost
+Q and W raise and lower the volume
 V shows or hides the on-video controls
 
 You can change every one of these keys in Settings. Shortcuts pause while you type.

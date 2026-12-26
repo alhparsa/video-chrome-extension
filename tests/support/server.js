@@ -18,6 +18,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.webm': 'video/webm',
   '.wav': 'audio/wav',
+  '.m3u8': 'application/vnd.apple.mpegurl',
   '.png': 'image/png',
   '.json': 'application/json'
 };
@@ -33,6 +34,13 @@ function startServer({ port = 0, root = FIXTURES_DIR } = {}) {
     const filePath = path.normalize(path.join(root, pathname));
     if (!filePath.startsWith(root)) {
       response.writeHead(403).end('Forbidden');
+      return;
+    }
+
+    // ?gate=referer: only answered for requests that carry a Referer, the way
+    // many streaming hosts only serve their playlists to their own player.
+    if (url.searchParams.get('gate') === 'referer' && !request.headers.referer) {
+      response.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
       return;
     }
 

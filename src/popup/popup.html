@@ -28,13 +28,16 @@
     <section class="rows">
       <button type="button" class="row" id="fullwindow-btn" aria-pressed="false"><span>Theater mode</span><kbd data-shortcut="toggleFullWindow"></kbd></button>
       <button type="button" class="row" id="pip-btn" aria-pressed="false"><span>Picture in picture</span><kbd data-shortcut="togglePictureInPicture"></kbd></button>
+      <button type="button" class="row" id="cast-btn" aria-pressed="false" hidden><span id="cast-label">Cast to a device</span><kbd data-shortcut="toggleCast"></kbd></button>
+      <button type="button" class="row" id="cast-play-btn" hidden><span id="cast-play-label">Pause on the device</span><kbd data-shortcut="castPlayPause"></kbd></button>
+      <p id="cast-problem" role="status" hidden></p>
       <button type="button" class="row" id="screenshot-btn"><span>Save a screenshot</span><kbd data-shortcut="screenshot"></kbd></button>
       <div class="row">
         <span>Volume</span>
         <span class="mini">
-          <button type="button" id="boost-down-btn" aria-label="Lower volume boost">&minus;</button>
+          <button type="button" id="boost-down-btn" aria-label="Lower volume">&minus;</button>
           <output id="boost-text">100%</output>
-          <button type="button" id="boost-up-btn" aria-label="Raise volume boost">+</button>
+          <button type="button" id="boost-up-btn" aria-label="Raise volume">+</button>
         </span>
       </div>
     </section>

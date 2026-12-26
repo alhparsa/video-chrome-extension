@@ -311,3 +311,26 @@ test('throttle reports the start of a burst immediately and its end once', async
   await new Promise((resolve) => setTimeout(resolve, 80));
   assert.equal(calls.length, 2, 'cancel drops a pending run');
 });
+
+test('volume steps: 10% up to 100%, 25% above, clamped to 0..400%', () => {
+  const walk = (from, direction, steps) => {
+    const out = [];
+    let level = from;
+    for (let i = 0; i < steps; i += 1) {
+      level = core.stepVolume(level, direction);
+      out.push(level);
+    }
+    return out;
+  };
+
+  assert.deepEqual(walk(1, -1, 11), [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0, 0], 'down to silent, then stays');
+  assert.deepEqual(walk(0, 1, 11), [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.25], 'back up, then into the boost');
+  assert.deepEqual(walk(3.5, 1, 3), [3.75, 4, 4], 'stops at 400%');
+  assert.deepEqual(walk(1.5, -1, 3), [1.25, 1, 0.9], 'boost comes down to 100% before the fine steps');
+
+  // A level set by the site's own slider snaps onto the grid.
+  assert.equal(core.stepVolume(0.37, 1), 0.5);
+  assert.equal(core.stepVolume(0.37, -1), 0.3);
+  assert.equal(core.stepVolume(0.96, 1), 1, 'never overshoots 100% from below');
+  assert.equal(core.stepVolume(1.1, -1), 1, 'never undershoots 100% from above');
+});

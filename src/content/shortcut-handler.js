@@ -65,7 +65,11 @@
       if (focus === 'widget' && NAVIGATION_CODES.has(event.code)) {
         return;
       }
-      if (focus === 'activatable' && ACTIVATION_CODES.has(event.code)) {
+      // Space and Enter belong to a focused button or link. The exception is
+      // play / pause for a cast device: it only takes its key while a cast is
+      // running, and then a press of Space is meant for the device even if
+      // the page's play button happens to have the focus.
+      if (focus === 'activatable' && ACTIVATION_CODES.has(event.code) && actionId !== 'castPlayPause') {
         return;
       }
 

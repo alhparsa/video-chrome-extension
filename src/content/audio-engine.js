@@ -1,17 +1,20 @@
 /*
- * Volume boost beyond 100%, using a Web Audio gain node.
+ * Volume from 0% to 400%.
+ *
+ * Up to 100% this is simply the media element's own volume, which works on
+ * every site. Above 100% it is a boost through a Web Audio gain node.
  *
  * Routing an element through Web Audio cannot be undone for the life of the
  * page, and it goes silent if the media is cross-origin without CORS or is
- * DRM protected. So the element is only touched when the user actually asks
- * for a boost, and only after checking the cases that are known to break.
+ * DRM protected. So the element is only routed when the user actually asks
+ * for more than 100%, and only after checking the cases known to break.
  */
 (() => {
   const root = (globalThis.VelocityPlayer = globalThis.VelocityPlayer || {});
   const core = root.core;
 
   const MIN_BOOST = 1;
-  const MAX_BOOST = 4;
+  const MAX_BOOST = core.MAX_VOLUME;
   const RESUME_TIMEOUT_MS = 400;
   const SILENCE_CHECK_DELAY_MS = 1500;
 
@@ -123,8 +126,47 @@
       return { ok: true, boost };
     }
 
-    function adjustBoost(media, delta) {
-      return setBoost(media, getBoost(media) + delta);
+    // The level the user hears, on the 0..4 scale.
+    function getLevel(media) {
+      const boost = getBoost(media);
+      return boost > 1 ? boost : core.round(media.volume, 2);
+    }
+
+    async function setLevel(media, value) {
+      const level = core.round(core.clamp(Number(value) || 0, 0, core.MAX_VOLUME), 2);
+
+      if (level <= 1) {
+        const node = nodes.get(media);
+        if (node) {
+          node.boost = 1;
+          node.gain.gain.value = 1;
+        }
+        media.volume = level;
+        if (level > 0 && media.muted) {
+          media.muted = false;
+        }
+        return { ok: true, level };
+      }
+
+      const result = await setBoost(media, level);
+      if (!result.ok) {
+        return { ok: false, level: getLevel(media), message: result.message };
+      }
+      media.volume = 1;
+      if (media.muted) {
+        media.muted = false;
+      }
+      return { ok: true, level: result.boost };
+    }
+
+    // One step up or down. Turning the volume up on muted media just unmutes
+    // it at the level it already had.
+    function stepLevel(media, direction) {
+      if (direction > 0 && media.muted && media.volume > 0) {
+        media.muted = false;
+        return Promise.resolve({ ok: true, level: getLevel(media) });
+      }
+      return setLevel(media, core.stepVolume(getLevel(media), direction));
     }
 
     // Safety net for the one case the up-front checks cannot see: a same-origin
@@ -160,11 +202,10 @@
 
     return {
       getBoost,
-      setBoost,
-      adjustBoost,
-      destroy,
-      MIN_BOOST,
-      MAX_BOOST
+      getLevel,
+      setLevel,
+      stepLevel,
+      destroy
     };
   }
 
