@@ -294,3 +294,35 @@ test.describe('settings page', () => {
     await expect(setting(settings, 'speedStep')).toHaveValue('0.1');
   });
 });
+
+test.describe('support link', () => {
+  test('popup and settings page link to Buy Me a Coffee and open it in a new tab', async ({ page, vp, context }) => {
+    // Answered locally: the test must not contact the real site.
+    await context.route('https://buymeacoffee.com/**', (route) => route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: '<title>stub</title>'
+    }));
+    // A page without any media: the link does not depend on the tab.
+    await vp.open(page, 'blank.html');
+
+    const surfaces = [
+      ['popup', () => openPopup(context, vp, page)],
+      ['settings', () => openSettings(context, vp)]
+    ];
+    for (const [name, open] of surfaces) {
+      const surface = await open();
+      const link = surface.locator('#coffee-link');
+      await expect(link, name).toBeVisible();
+      await expect(link, name).toHaveText('Buy me a coffee');
+      await expect(link, name).toHaveAttribute('href', 'https://buymeacoffee.com/alhparsa');
+      await expect(link, name).toHaveAttribute('rel', 'noopener noreferrer');
+
+      const [opened] = await Promise.all([context.waitForEvent('page'), link.click()]);
+      await opened.waitForLoadState();
+      expect(opened.url(), name).toBe('https://buymeacoffee.com/alhparsa');
+      await opened.close();
+      await surface.close();
+    }
+  });
+});

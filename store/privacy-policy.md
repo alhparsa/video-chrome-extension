@@ -20,6 +20,8 @@ Screenshots are created on your device, only when you ask for one, and are saved
 
 Nothing. The extension has no server, analytics, advertising or tracking, and it does not load code from the internet.
 
+The popup and the settings page include a "Buy me a coffee" link for people who want to support development. It is an ordinary link: nothing is sent to that site unless you click it, and if you do, Buy Me a Coffee's own privacy policy applies there.
+
 ## Changes
 
 If this policy changes, we will update this page and its effective date.

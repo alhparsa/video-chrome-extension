@@ -117,9 +117,26 @@ input[role="switch"]::after {
 input[role="switch"]:checked { background: #2360ff; }
 input[role="switch"]:checked::after { transform: translateX(14px); }
 
-footer { border-top: 1px solid var(--line); padding: 10px 16px 12px; }
-#settings-btn, #forget-btn { color: var(--muted); }
-#settings-btn:hover, #forget-btn:hover { color: var(--text); }
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 10px 16px 12px;
+}
+#settings-btn, #forget-btn, #coffee-link { color: var(--muted); }
+#settings-btn:hover, #forget-btn:hover, #coffee-link:hover { color: var(--text); }
+#coffee-link { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+#coffee-link svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 
 @media (prefers-reduced-motion: reduce) {
   input[role="switch"], input[role="switch"]::after { transition: none; }

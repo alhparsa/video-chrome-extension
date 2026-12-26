@@ -138,7 +138,25 @@ li button { flex: none; border: 0; padding: 4px 0; background: none; color: var(
 li button:hover { background: none; color: var(--text); text-decoration: underline; }
 #sites { margin-top: 0; }
 
-footer { padding-top: 8px; }
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding-top: 8px;
+}
+#coffee-link { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 14px; text-decoration: none; }
+#coffee-link:hover { color: var(--text); }
+#coffee-link svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 
 @media (max-width: 560px) {
   main { padding-top: 32px; }
