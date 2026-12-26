@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>No media</title>
+  <link rel="icon" href="data:,">
+  <script>
+    window.__keys = [];
+    for (const type of ["keydown", "keypress", "keyup"]) {
+      window.addEventListener(type, (event) => window.__keys.push({ type, phase: "window-capture", code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, prevented: event.defaultPrevented }), true);
+      document.addEventListener(type, (event) => window.__keys.push({ type, phase: "document-bubble", code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, prevented: event.defaultPrevented }));
+    }
+  </script>
+</head>
+<body style="margin:0;padding:12px;font:14px system-ui,sans-serif;background:#eef">
+  <p>A frame without media.</p>
+  <input id="text" type="text" placeholder="text input">
+  <button id="button" type="button">Button</button>
+</body>
+</html>

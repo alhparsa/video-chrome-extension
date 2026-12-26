@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Basic player</title>
+  <link rel="icon" href="data:,">
+  <script>
+    // Registered in <head>, the way a site with its own hotkeys would do it.
+    // Everything that reaches the page is logged so tests can tell whether the
+    // extension swallowed a key or let it through.
+    window.__keys = [];
+    window.__playerClicks = 0;
+    for (const type of ['keydown', 'keypress', 'keyup']) {
+      window.addEventListener(type, (event) => {
+        window.__keys.push({
+          type,
+          phase: 'window-capture',
+          code: event.code,
+          meta: event.metaKey,
+          ctrl: event.ctrlKey,
+          alt: event.altKey,
+          shift: event.shiftKey,
+          prevented: event.defaultPrevented
+        });
+      }, true);
+      document.addEventListener(type, (event) => {
+        window.__keys.push({
+          type,
+          phase: 'document-bubble',
+          code: event.code,
+          meta: event.metaKey,
+          ctrl: event.ctrlKey,
+          alt: event.altKey,
+          shift: event.shiftKey,
+          prevented: event.defaultPrevented
+        });
+      });
+    }
+  </script>
+  <style>
+    body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: #f4f4f5; color: #18181b; }
+    header { padding: 16px 24px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; background: #fff; border-bottom: 1px solid #e4e4e7; }
+    main { padding: 24px; }
+    .player { position: relative; width: 640px; height: 360px; background: #000; border-radius: 8px; overflow: hidden; }
+    .player video { width: 100%; height: 100%; display: block; }
+    .player .bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px; display: flex; gap: 8px; background: linear-gradient(transparent, rgba(0,0,0,.7)); }
+    #editable, #rolebox { min-width: 140px; padding: 4px 8px; border: 1px solid #a1a1aa; background: #fff; }
+    .spacer { height: 1600px; }
+  </style>
+</head>
+<body>
+  <header>
+    <input id="text" type="text" placeholder="text input">
+    <input id="search" type="search" placeholder="search input">
+    <textarea id="area" rows="1" placeholder="textarea"></textarea>
+    <div id="editable" contenteditable="true">editable</div>
+    <div id="rolebox" role="textbox" tabindex="0">role=textbox</div>
+    <shadow-field id="shadow-host"></shadow-field>
+    <select id="select"><option>one</option><option>two</option></select>
+    <input id="range" type="range" min="0" max="100" value="50">
+    <button id="plain-button" type="button">A button</button>
+  </header>
+
+  <main>
+    <div class="player" id="player">
+      <video id="v" src="media/clip.webm" preload="auto" playsinline></video>
+      <div class="bar">
+        <button id="play" type="button">Play / Pause</button>
+        <button id="mute" type="button">Mute</button>
+      </div>
+    </div>
+    <p id="below">Content below the player.</p>
+    <div class="spacer"></div>
+    <p id="bottom">Bottom of the page.</p>
+  </main>
+
+  <script>
+    const video = document.getElementById('v');
+    const player = document.getElementById('player');
+
+    // Like most custom players: clicking anywhere on the player toggles play.
+    player.addEventListener('click', (event) => {
+      window.__playerClicks += 1;
+      if (event.target.id === 'mute') {
+        video.muted = !video.muted;
+        return;
+      }
+      if (video.paused) {
+        video.play();
+      } else {
+        video.pause();
+      }
+    });
+
+    customElements.define('shadow-field', class extends HTMLElement {
+      constructor() {
+        super();
+        const root = this.attachShadow({ mode: 'open' });
+        root.innerHTML = '<input id="inner" type="text" placeholder="shadow input">';
+      }
+    });
+
+    const params = new URLSearchParams(location.search);
+    if (params.has('muted')) {
+      video.muted = true;
+    }
+    if (params.has('autoplay')) {
+      video.muted = true;
+      video.play();
+    }
+  </script>
+</body>
+</html>

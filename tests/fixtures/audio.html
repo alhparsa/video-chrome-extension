@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Audio player</title>
+  <link rel="icon" href="data:,">
+  <script>
+    window.__keys = [];
+    for (const type of ["keydown", "keypress", "keyup"]) {
+      window.addEventListener(type, (event) => window.__keys.push({ type, phase: "window-capture", code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, prevented: event.defaultPrevented }), true);
+      document.addEventListener(type, (event) => window.__keys.push({ type, phase: "document-bubble", code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, prevented: event.defaultPrevented }));
+    }
+  </script>
+</head>
+<body style="margin:0;padding:24px;font:15px system-ui,sans-serif">
+  <audio id="a" controls preload="auto"></audio>
+  <button id="play" type="button">Play / Pause</button>
+  <input id="text" type="text" placeholder="text input">
+  <script>
+    const audio = document.getElementById('a');
+    const params = new URLSearchParams(location.search);
+    // ?foreign serves the file from another origin without CORS headers.
+    audio.src = params.has('foreign') ? 'http://127.0.0.1:' + location.port + '/media/tone.wav' : 'media/tone.wav';
+    document.getElementById('play').addEventListener('click', () => {
+      if (audio.paused) { audio.play(); } else { audio.pause(); }
+    });
+  </script>
+</body>
+</html>

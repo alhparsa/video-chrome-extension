@@ -1,3 +1,8 @@
 .claude/*
 .DS_Store
 *.zip
+node_modules/
+test-results/
+playwright-report/
+# Generated on first test run by tests/support/make-media.js
+tests/fixtures/media/

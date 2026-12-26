@@ -1,0 +1,107 @@
+name: Release Velocity Player
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump
+        type: choice
+        required: true
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+
+concurrency:
+  group: velocity-player-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.bump.outputs.commit }}
+    steps:
+      - name: Check required credentials
+        env:
+          EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+        run: |
+          for name in EXTENSION_ID PUBLISHER_ID; do
+            if [ -z "${!name}" ]; then echo "Missing $name"; exit 1; fi
+          done
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+      - name: Bump and commit version
+        id: bump
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          test "$(node -p "require('./manifest.json').version")" = "$(node -p "require('./package.json').version")"
+          npm version "$BUMP" --no-git-tag-version
+          node -e "const fs=require('fs'); const m=require('./manifest.json'); m.version=require('./package.json').version; fs.writeFileSync('manifest.json', JSON.stringify(m,null,2)+'\n')"
+          VERSION=$(node -p "require('./manifest.json').version")
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add manifest.json package.json package-lock.json
+          git commit -m "Release v$VERSION"
+          git push origin HEAD:main
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  publish:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.release.outputs.commit }}
+          persist-credentials: false
+      - name: Package extension
+        run: zip -qr velocity-player.zip manifest.json src icons -x '*/.DS_Store'
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+        with:
+          workload_identity_provider: projects/858239702010/locations/global/workloadIdentityPools/github-velocity-publishing/providers/github-actions
+          service_account: velocity-web-store-publisher@velocity-web-store-publishing.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: false
+      - name: Upload and publish to Chrome Web Store
+        env:
+          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+        run: |
+          set -euo pipefail
+          base="https://chromewebstore.googleapis.com/v2/publishers/${PUBLISHER_ID}/items/${EXTENSION_ID}"
+          response=$(curl --silent --show-error --fail-with-body -H "Authorization: Bearer ${ACCESS_TOKEN}" -X POST -T velocity-player.zip "https://chromewebstore.googleapis.com/upload/v2/publishers/${PUBLISHER_ID}/items/${EXTENSION_ID}:upload")
+          echo "$response" | jq .
+          state=$(echo "$response" | jq -r '.uploadState // empty')
+          for attempt in {1..60}; do
+            [ "$state" = "IN_PROGRESS" ] || break
+            sleep 5
+            response=$(curl --silent --show-error --fail-with-body -H "Authorization: Bearer ${ACCESS_TOKEN}" "${base}:fetchStatus")
+            state=$(echo "$response" | jq -r '.lastAsyncUploadState // empty')
+          done
+          if [ "$state" != "SUCCEEDED" ]; then
+            echo "Upload did not succeed: $state"
+            echo "$response" | jq .
+            exit 1
+          fi
+          curl --silent --show-error --fail-with-body -H "Authorization: Bearer ${ACCESS_TOKEN}" -X POST "${base}:publish" | jq .

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Player that insists on its own speed</title>
+  <link rel="icon" href="data:,">
+  <script>
+    window.__keys = [];
+    for (const type of ["keydown", "keypress", "keyup"]) {
+      window.addEventListener(type, (event) => window.__keys.push({ type, phase: "window-capture", code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, prevented: event.defaultPrevented }), true);
+      document.addEventListener(type, (event) => window.__keys.push({ type, phase: "document-bubble", code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, prevented: event.defaultPrevented }));
+    }
+  </script>
+  <style>body { margin: 0; padding: 24px; } .player { width: 640px; height: 360px; background: #000; } video { width: 100%; height: 100%; display: block; }</style>
+</head>
+<body>
+  <div class="player" id="player"><video id="v" src="media/clip.webm" preload="auto" playsinline></video></div>
+  <button id="play" type="button">Play / Pause</button>
+  <script>
+    const video = document.getElementById('v');
+    window.__rateChanges = 0;
+    // Some sites cap or lock the playback rate: every change is put back.
+    video.addEventListener('ratechange', () => {
+      window.__rateChanges += 1;
+      if (video.playbackRate !== 1) {
+        video.playbackRate = 1;
+      }
+    });
+    document.getElementById('play').addEventListener('click', () => {
+      if (video.paused) { video.play(); } else { video.pause(); }
+    });
+  </script>
+</body>
+</html>

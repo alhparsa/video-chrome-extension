@@ -1,206 +1,196 @@
+/*
+ * Storage access for a content-script instance.
+ *
+ * Layout in chrome.storage.local:
+ *   global        - settings object (see core.normalizeSettings)
+ *   site:<host>   - per-site overrides { speed?, overlayHidden?, overlayPos? }
+ *   lastSpeed     - last speed set anywhere, used by the "everywhere" memory mode
+ *
+ * A frame only reads its own site record, and only ever writes site:<host> and
+ * lastSpeed, so tabs on different sites cannot clobber each other.
+ */
 (() => {
-  const root = globalThis.VelocityPlayer = globalThis.VelocityPlayer || {};
+  const root = (globalThis.VelocityPlayer = globalThis.VelocityPlayer || {});
+  const core = root.core;
 
-  const DEFAULT_GLOBAL_SETTINGS = Object.freeze({
-    speedEnabled: true,
-    fullWindowEnabled: true,
-    overlayEnabled: true,
-    preservesPitch: true,
-    speedStep: 0.1,
-    seekStep: 10,
-    overlayTimeout: 2000,
-    overlayPosition: 'floating',
-    theme: 'auto',
-    blocklist: [],
-    licenseKey: '',
-    presets: [],
-    shortcuts: {
-      speedUp: 'KeyS',
-      speedDown: 'KeyA',
-      resetSpeed: 'KeyD',
-      toggleSpeed: 'KeyZ',
-      boostVolumeUp: 'KeyQ',
-      boostVolumeDown: 'KeyW',
-      screenshot: 'KeyX',
-      toggleLoop: 'KeyR',
-      toggleFullWindow: 'KeyF',
-      togglePictureInPicture: 'KeyP',
-      prevFrame: 'Comma',
-      nextFrame: 'Period',
-      rewind: 'ArrowLeft',
-      advance: 'ArrowRight'
-    }
-  });
+  function createStore({ siteKey, onInvalidated }) {
+    const siteStorageKey = core.siteStorageKey(siteKey);
+    const subscribers = new Set();
 
-  const DEFAULT_STORAGE = Object.freeze({
-    global: DEFAULT_GLOBAL_SETTINGS,
-    sites: {},
-    positions: {}
-  });
+    let settings = core.normalizeSettings(null);
+    let site = {};
+    let lastSpeed = null;
+    let disposed = false;
 
-  let cachedStorage = clone(DEFAULT_STORAGE);
-  const subscribers = new Set();
+    const writeSite = core.debounce(() => {
+      const value = core.normalizeSite(site);
+      guard(() => (
+        Object.keys(value).length === 0
+          ? chrome.storage.local.remove(siteStorageKey)
+          : chrome.storage.local.set({ [siteStorageKey]: value })
+      ));
+    }, 250);
 
-  root.storageBridge = {
-    DEFAULT_GLOBAL_SETTINGS,
-    DEFAULT_STORAGE,
-    loadStorage,
-    loadGlobalSettings,
-    updateGlobalSettings,
-    saveStorage,
-    getCachedStorage,
-    getCachedGlobalSettings,
-    subscribe,
-    isBlockedHost,
-    resolveSiteSettings
-  };
+    const writeLastSpeed = core.debounce(() => {
+      guard(() => (
+        lastSpeed === null
+          ? chrome.storage.local.remove('lastSpeed')
+          : chrome.storage.local.set({ lastSpeed })
+      ));
+    }, 250);
 
-  chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== 'local') {
-      return;
-    }
-
-    let changed = false;
-
-    if (changes.global) {
-      cachedStorage.global = normalizeGlobalSettings(changes.global.newValue);
-      changed = true;
-    }
-
-    if (changes.sites) {
-      cachedStorage.sites = normalizeObject(changes.sites.newValue);
-      changed = true;
-    }
-
-    if (changes.positions) {
-      cachedStorage.positions = normalizeObject(changes.positions.newValue);
-      changed = true;
-    }
-
-    if (changed) {
-      notifySubscribers();
-    }
-  });
-
-  function loadStorage() {
-    return storageGet(DEFAULT_STORAGE).then((storage) => {
-      cachedStorage = normalizeStorage(storage);
-      return clone(cachedStorage);
-    });
-  }
-
-  function loadGlobalSettings() {
-    return loadStorage().then((storage) => storage.global);
-  }
-
-  function updateGlobalSettings(partialSettings) {
-    const nextGlobal = normalizeGlobalSettings({
-      ...cachedStorage.global,
-      ...partialSettings,
-      shortcuts: {
-        ...cachedStorage.global.shortcuts,
-        ...(partialSettings.shortcuts || {})
+    const onChanged = (changes, areaName) => {
+      if (areaName !== 'local' || disposed) {
+        return;
       }
-    });
 
-    cachedStorage.global = nextGlobal;
-    return storageSet({ global: nextGlobal }).then(() => clone(nextGlobal));
-  }
-
-  function saveStorage(storage) {
-    cachedStorage = normalizeStorage(storage);
-    return storageSet(cachedStorage).then(() => clone(cachedStorage));
-  }
-
-  function getCachedStorage() {
-    return clone(cachedStorage);
-  }
-
-  function getCachedGlobalSettings() {
-    return clone(cachedStorage.global);
-  }
-
-  function subscribe(listener) {
-    subscribers.add(listener);
-    return () => subscribers.delete(listener);
-  }
-
-  function isBlockedHost(hostname) {
-    return cachedStorage.global.blocklist.some((blockedHost) => {
-      const normalizedBlockedHost = String(blockedHost || '').trim().toLowerCase();
-      return normalizedBlockedHost && hostname.toLowerCase().endsWith(normalizedBlockedHost);
-    });
-  }
-
-  function resolveSiteSettings(hostname) {
-    return {
-      ...cachedStorage.global,
-      ...normalizeObject(cachedStorage.sites[hostname])
+      const changed = { settings: false, site: false, lastSpeed: false };
+      if (changes.global) {
+        settings = core.normalizeSettings(changes.global.newValue);
+        changed.settings = true;
+      }
+      if (changes[siteStorageKey]) {
+        site = core.normalizeSite(changes[siteStorageKey].newValue);
+        changed.site = true;
+      }
+      if (changes.lastSpeed) {
+        lastSpeed = normalizeLastSpeed(changes.lastSpeed.newValue);
+        changed.lastSpeed = true;
+      }
+      if (changed.settings || changed.site || changed.lastSpeed) {
+        notify(changed);
+      }
     };
-  }
 
-  function notifySubscribers() {
-    const snapshot = getCachedStorage();
-    subscribers.forEach((listener) => {
-      try {
-        listener(snapshot);
-      } catch (error) {
-        console.warn('Velocity Player: storage subscriber failed', error);
-      }
-    });
-  }
-
-  function storageGet(defaults) {
-    return new Promise((resolve) => {
-      chrome.storage.local.get(defaults, resolve);
-    });
-  }
-
-  function storageSet(value) {
-    return new Promise((resolve, reject) => {
-      chrome.storage.local.set(value, () => {
-        const error = chrome.runtime.lastError;
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve();
+    function load() {
+      return new Promise((resolve) => {
+        const run = guard(() => chrome.storage.local.get(['global', siteStorageKey, 'lastSpeed']));
+        Promise.resolve(run).then((stored) => {
+          if (stored) {
+            settings = core.normalizeSettings(stored.global);
+            site = core.normalizeSite(stored[siteStorageKey]);
+            lastSpeed = normalizeLastSpeed(stored.lastSpeed);
+          }
+          guard(() => chrome.storage.onChanged.addListener(onChanged));
+          resolve();
+        });
       });
-    });
-  }
+    }
 
-  function normalizeStorage(storage) {
+    // Runs an extension API call, swallowing the errors that only mean "this
+    // content script outlived its extension" and telling the owner about it.
+    function guard(call) {
+      if (disposed) {
+        return undefined;
+      }
+      try {
+        const result = call();
+        if (result && typeof result.then === 'function') {
+          return result.catch((error) => {
+            reportIfInvalidated(error);
+            return undefined;
+          });
+        }
+        return result;
+      } catch (error) {
+        reportIfInvalidated(error);
+        return undefined;
+      }
+    }
+
+    function reportIfInvalidated(error) {
+      if (/context invalidated/i.test(String(error && error.message))) {
+        onInvalidated?.();
+      }
+    }
+
+    function notify(changed) {
+      for (const subscriber of [...subscribers]) {
+        try {
+          subscriber(changed);
+        } catch (error) {
+          console.warn('Velocity Player: storage subscriber failed', error);
+        }
+      }
+    }
+
+    function updateSite(patch) {
+      const next = { ...site };
+      for (const [key, value] of Object.entries(patch || {})) {
+        if (value === null || value === undefined || value === false) {
+          delete next[key];
+        } else {
+          next[key] = value;
+        }
+      }
+      site = core.normalizeSite(next);
+      writeSite();
+      notify({ settings: false, site: true, lastSpeed: false });
+    }
+
+    // The speed a newly loaded video should start at, or null for "leave it".
+    function getRememberedSpeed() {
+      if (settings.rememberSpeed === 'site') {
+        return site.speed ?? null;
+      }
+      if (settings.rememberSpeed === 'global') {
+        return lastSpeed;
+      }
+      return null;
+    }
+
+    // Going back to 1x forgets the speed instead of pinning 1x, so the site's
+    // own speed setting works normally again.
+    function rememberSpeed(rate) {
+      const value = core.ratesEqual(rate, 1) ? null : core.clampRate(rate);
+      if (settings.rememberSpeed === 'site') {
+        if ((site.speed ?? null) !== value) {
+          updateSite({ speed: value });
+        }
+      } else if (settings.rememberSpeed === 'global') {
+        if (lastSpeed !== value) {
+          lastSpeed = value;
+          writeLastSpeed();
+          notify({ settings: false, site: false, lastSpeed: true });
+        }
+      }
+    }
+
+    function destroy() {
+      if (disposed) {
+        return;
+      }
+      // Flush before flagging disposal so a pending write still goes out.
+      writeSite.flush();
+      writeLastSpeed.flush();
+      disposed = true;
+      subscribers.clear();
+      try {
+        chrome.storage.onChanged.removeListener(onChanged);
+      } catch (_error) {}
+    }
+
     return {
-      global: normalizeGlobalSettings(storage.global),
-      sites: normalizeObject(storage.sites),
-      positions: normalizeObject(storage.positions)
+      siteKey,
+      load,
+      guard,
+      getSettings: () => settings,
+      getSite: () => site,
+      getRememberedSpeed,
+      rememberSpeed,
+      updateSite,
+      subscribe(listener) {
+        subscribers.add(listener);
+        return () => subscribers.delete(listener);
+      },
+      destroy
     };
   }
 
-  function normalizeGlobalSettings(settings = {}) {
-    const shortcuts = {
-      ...DEFAULT_GLOBAL_SETTINGS.shortcuts,
-      ...normalizeObject(settings.shortcuts)
-    };
-
-    return {
-      ...DEFAULT_GLOBAL_SETTINGS,
-      ...normalizeObject(settings),
-      blocklist: normalizeArray(settings.blocklist),
-      presets: Array.isArray(settings.presets) ? settings.presets : [],
-      shortcuts
-    };
+  function normalizeLastSpeed(value) {
+    const number = Number(value);
+    return Number.isFinite(number) && number > 0 && !core.ratesEqual(number, 1) ? core.clampRate(number) : null;
   }
 
-  function normalizeObject(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-  }
-
-  function normalizeArray(value) {
-    return Array.isArray(value) ? value : [];
-  }
-
-  function clone(value) {
-    return JSON.parse(JSON.stringify(value));
-  }
+  root.storageBridge = { createStore };
 })();
