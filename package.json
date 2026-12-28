@@ -5,7 +5,7 @@
   "description": "Universal media controller for video and audio on any website (Chrome extension).",
   "scripts": {
     "test": "npm run test:unit && npm run test:e2e",
-    "test:unit": "node --test tests/unit/",
+    "test:unit": "node --test \"tests/unit/**/*.test.js\"",
     "test:e2e": "playwright test",
     "test:live": "playwright test --config playwright.live.config.js",
     "media": "node tests/support/make-media.js --force",
