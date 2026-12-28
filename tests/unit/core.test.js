@@ -288,28 +288,32 @@ test('disposer runs cleanups once, in reverse order', () => {
   assert.deepEqual(calls, ['b', 'a', 'late'], 'cleanups added after disposal run immediately');
 });
 
-test('throttle reports the start of a burst immediately and its end once', async () => {
-  const calls = [];
-  const start = Date.now();
-  const throttled = core.throttle(() => calls.push(Date.now() - start), 60);
+test('throttle reports the start of a burst immediately and its end once', (t) => {
+  // A simulated clock: real timers can run late on a busy machine.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000000 });
+  let calls = 0;
+  const throttled = core.throttle(() => { calls += 1; }, 60);
 
   throttled();
   throttled();
-  await new Promise((resolve) => setTimeout(resolve, 15));
-  assert.equal(calls.length, 1, 'first call runs straight away');
-  assert.ok(calls[0] < 15);
+  t.mock.timers.tick(1);
+  assert.equal(calls, 1, 'first call runs straight away');
 
+  t.mock.timers.tick(14);
   throttled();
   throttled();
   throttled();
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.equal(calls.length, 2, 'the rest of the burst collapses into one run');
-  assert.ok(calls[1] >= 55, `second run waits out the interval (ran at ${calls[1]}ms)`);
+  t.mock.timers.tick(40);
+  assert.equal(calls, 1, 'second run waits out the interval');
+  t.mock.timers.tick(10);
+  assert.equal(calls, 2, 'the rest of the burst collapses into one run');
+  t.mock.timers.tick(200);
+  assert.equal(calls, 2, 'and runs only once');
 
   throttled();
   throttled.cancel();
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  assert.equal(calls.length, 2, 'cancel drops a pending run');
+  t.mock.timers.tick(200);
+  assert.equal(calls, 2, 'cancel drops a pending run');
 });
 
 test('volume steps: 10% up to 100%, 25% above, clamped to 0..400%', () => {
