@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Velocity Player",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Speed up web video, fill the window, loop a section, step by frame and save screenshots, all with simple keyboard shortcuts.",
   "minimum_chrome_version": "120",
   "permissions": [
