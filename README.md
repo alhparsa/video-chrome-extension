@@ -4,6 +4,9 @@
 
 A Manifest V3 Chrome extension that adds speed, seeking, theater mode, picture-in-picture, A–B looping, frame stepping, screenshots, volume control from 0% to 400% and casting to video and audio on any website. Everything runs locally; there is no backend.
 
+[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/velocity-player/jhbmofbajpadomahpejnjfaekmiighcg?authuser=0&hl=en)
+
+
 ## Install (development)
 
 1. Open `chrome://extensions` and turn on **Developer mode**.
