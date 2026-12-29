@@ -139,7 +139,7 @@
         try {
           onChange(type, detail);
         } catch (error) {
-          console.warn('Velocity Player: cast listener failed', error);
+          console.warn('FrameLilt: cast listener failed', error);
         }
       }
     }

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Velocity Player",
+  "name": "FrameLilt — Video Speed & Cast",
   "version": "1.1.1",
-  "description": "Speed up web video, fill the window, loop a section, step by frame and save screenshots, all with simple keyboard shortcuts.",
+  "description": "Control web video speed, loop sections, step by frame, capture screenshots and cast supported streams to Chromecast.",
   "minimum_chrome_version": "120",
   "permissions": [
     "storage",
@@ -22,7 +22,7 @@
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
     },
-    "default_title": "Velocity Player",
+    "default_title": "FrameLilt",
     "default_popup": "src/popup/popup.html"
   },
   "background": {

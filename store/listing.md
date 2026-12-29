@@ -4,7 +4,7 @@ Copy each field into the developer dashboard.
 
 ## Store listing tab
 
-**Name** (from `manifest.json`): Velocity Player
+**Name** (from `manifest.json`): FrameLilt
 
 **Summary** (the `description` in `manifest.json`, 132 characters max):
 
@@ -27,7 +27,7 @@ Copy each field into the developer dashboard.
 
 **Single purpose**
 
-> Velocity Player gives people playback controls for video and audio on the web pages they visit: speed, theater mode, picture in picture, looping, frame stepping, frame capture and volume.
+> FrameLilt gives people playback controls for video and audio on the web pages they visit: speed, theater mode, picture in picture, looping, frame stepping, frame capture and volume.
 
 **Permission justifications**
 

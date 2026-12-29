@@ -1,11 +1,10 @@
-# Velocity Player
+# FrameLilt
 
 [![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/alhparsa)
 
 A Manifest V3 Chrome extension that adds speed, seeking, theater mode, picture-in-picture, A–B looping, frame stepping, screenshots, volume control from 0% to 400% and casting to video and audio on any website. Everything runs locally; there is no backend.
 
 [Install from the Chrome Web Store](https://chromewebstore.google.com/detail/velocity-player/jhbmofbajpadomahpejnjfaekmiighcg?authuser=0&hl=en)
-
 
 ## Install (development)
 
@@ -113,7 +112,7 @@ npm run build     # writes velocity-player-v<version>.zip with manifest.json, ic
 
 ## Support
 
-Velocity Player is free and has no ads or tracking. If it saves you time, you can [buy me a coffee](https://buymeacoffee.com/alhparsa). The same link is in the popup and on the settings page.
+FrameLilt is free and has no ads or tracking. If it saves you time, you can [buy me a coffee](https://buymeacoffee.com/alhparsa). The same link is in the popup and on the settings page.
 
 ## Known limits
 

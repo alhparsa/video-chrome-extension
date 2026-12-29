@@ -1,5 +1,5 @@
 /*
- * Velocity Player - shared core.
+ * FrameLilt - shared core.
  *
  * Pure logic with no dependency on extension APIs, loaded by every context
  * (content scripts, service worker, popup, options) and by the unit tests.

@@ -22,7 +22,7 @@
   let sendingSpeed = false;
 
   init().catch((error) => {
-    console.warn('Velocity Player: popup failed to start', error);
+    console.warn('FrameLilt: popup failed to start', error);
     showMessage('Something went wrong. Close this and try again.');
   });
 
@@ -185,14 +185,14 @@
     const blocked = !!state?.blocked;
     const live = reachable && !blocked && state.hasMedia;
 
-    $('site-name').textContent = !reachable ? 'Velocity Player'
+    $('site-name').textContent = !reachable ? 'FrameLilt'
       : state.siteKey === core.LOCAL_SITE ? 'Local file' : state.siteKey;
     $('status-pill').textContent = !reachable ? '' : blocked ? 'Off' : !live ? 'No media' : state.theater ? 'Theater on' : 'Ready';
 
     if (!reachable) {
-      showMessage('Velocity Player can’t run on this page. If it’s a normal website, reload the tab.');
+      showMessage('FrameLilt can’t run on this page. If it’s a normal website, reload the tab.');
     } else if (blocked) {
-      showMessage('Velocity Player is off on this site.');
+      showMessage('FrameLilt is off on this site.');
     } else if (!live) {
       showMessage('No video or audio here yet. Start playing something and the controls will appear.');
     } else {

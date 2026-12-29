@@ -267,7 +267,7 @@
       try {
         onAdded?.(media);
       } catch (error) {
-        console.warn('Velocity Player: failed to attach to media', error);
+        console.warn('FrameLilt: failed to attach to media', error);
       }
       queueChange();
     }
@@ -562,7 +562,7 @@
       try {
         onHover?.(video);
       } catch (error) {
-        console.warn('Velocity Player: hover handler failed', error);
+        console.warn('FrameLilt: hover handler failed', error);
       }
       queueChange();
     }

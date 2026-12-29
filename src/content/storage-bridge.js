@@ -115,7 +115,7 @@
         try {
           subscriber(changed);
         } catch (error) {
-          console.warn('Velocity Player: storage subscriber failed', error);
+          console.warn('FrameLilt: storage subscriber failed', error);
         }
       }
     }

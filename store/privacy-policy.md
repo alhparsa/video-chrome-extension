@@ -1,8 +1,8 @@
-# Velocity Player privacy policy
+# FrameLilt privacy policy
 
 Effective date: [DATE]
 
-Velocity Player does not collect, sell or share your personal data.
+FrameLilt does not collect, sell or share your personal data.
 
 ## What it stores
 

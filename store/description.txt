@@ -1,4 +1,4 @@
-Velocity Player adds speed, theater and precision controls to video on the web. Use the buttons on the video, the toolbar popup, or the keyboard.
+FrameLilt adds speed, theater and precision controls to video on the web. Use the buttons on the video, the toolbar popup, or the keyboard.
 
 SPEED
 - Play from 0.1x to 16x, in steps you choose
@@ -38,4 +38,4 @@ GOOD TO KNOW
 Some sites limit what extensions can do. Screenshots and volume boost don't work on protected video or on sites that block access to their media, and Chrome doesn't let extensions run on its own pages or the Chrome Web Store.
 
 CREDITS
-The video in our screenshots is "Spring" by Blender Studio (studio.blender.org), used under CC BY 4.0. Velocity Player is not affiliated with or endorsed by YouTube, Google or Blender.
+The video in our screenshots is "Spring" by Blender Studio (studio.blender.org), used under CC BY 4.0. FrameLilt is not affiliated with or endorsed by YouTube, Google or Blender.

@@ -28,7 +28,7 @@ const IMAGES = {
   'screenshots/4-keys.png': [1280, 800, shot('Control it from the keyboard', `<div style="display:grid;grid-template-columns:1fr 1fr;gap:36px 60px;margin-top:84px">${[['A', 'Slower'], ['S', 'Faster'], ['F', 'Theater mode'], ['P', 'Picture in picture'], ['R', 'A-B loop'], ['X', 'Save a screenshot'], [',', 'Back one frame'], ['.', 'Forward one frame']].map((a) => key(...a)).join('')}</div>`)],
   'screenshots/5-customize.png': [1280, 800, `<div style="display:flex;height:800px;align-items:center;justify-content:space-between;padding:0 80px"><h1>Change<br>any shortcut</h1><img src="${raw('shortcuts.png')}" style="height:660px"></div>`],
   'promo/small-440x280.png': [440, 280, `<div style="height:280px;background:#2360ff;display:grid;place-items:center">${glyph(124)}</div>`],
-  'promo/marquee-1400x560.png': [1400, 560, `<div style="position:relative;height:560px;background:#2360ff;color:#fff"><div style="position:absolute;left:88px;top:0;height:560px;display:flex;flex-direction:column;justify-content:center;gap:36px">${glyph(84)}<h1 style="font-size:60px">Velocity Player</h1></div>${win('theater.png', 860, 'position:absolute;left:640px;top:72px;border:0')}</div>`]
+  'promo/marquee-1400x560.png': [1400, 560, `<div style="position:relative;height:560px;background:#2360ff;color:#fff"><div style="position:absolute;left:88px;top:0;height:560px;display:flex;flex-direction:column;justify-content:center;gap:36px">${glyph(84)}<h1 style="font-size:60px">FrameLilt</h1></div>${win('theater.png', 860, 'position:absolute;left:640px;top:72px;border:0')}</div>`]
 };
 
 (async () => {

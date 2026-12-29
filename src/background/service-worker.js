@@ -1,5 +1,5 @@
 /*
- * Velocity Player - service worker.
+ * FrameLilt - service worker.
  *
  * Content scripts run once per frame and cannot see each other, so the worker
  * keeps a small picture of every tab: which frames have media, which one holds
@@ -428,7 +428,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     .then(
       (result) => sendResponse(result === undefined ? null : result),
       (error) => {
-        console.warn('Velocity Player: message handler failed', message.type, error);
+        console.warn('FrameLilt: message handler failed', message.type, error);
         sendResponse(null);
       }
     );
@@ -455,7 +455,7 @@ const CAST_DEVICE_FETCH = { credentials: 'omit', referrerPolicy: 'no-referrer' }
 chrome.commands.onCommand.addListener((command) => {
   if (command === 'toggle-fullwindow') {
     toggleTheaterInActiveTab().catch((error) => {
-      console.warn('Velocity Player: theater command failed', error);
+      console.warn('FrameLilt: theater command failed', error);
     });
   }
 });
@@ -580,13 +580,13 @@ async function runOncePerSession() {
     await chrome.storage.session.set({ booted: true });
     await injectIntoOpenTabs();
   } catch (error) {
-    console.warn('Velocity Player: start-up injection failed', error);
+    console.warn('FrameLilt: start-up injection failed', error);
   }
 }
 
 chrome.runtime.onInstalled.addListener(() => {
   migrateStorage().catch((error) => {
-    console.warn('Velocity Player: settings migration failed', error);
+    console.warn('FrameLilt: settings migration failed', error);
   });
 });
 

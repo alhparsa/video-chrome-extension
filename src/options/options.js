@@ -16,7 +16,7 @@
   let resetTimer = 0;
 
   init().catch((error) => {
-    console.warn('Velocity Player: settings failed to load', error);
+    console.warn('FrameLilt: settings failed to load', error);
     $('save-state').textContent = 'Could not load your settings. Reload this page.';
   });
 
@@ -39,7 +39,7 @@
       render();
       showSaved();
     }).catch((error) => {
-      console.warn('Velocity Player: saving failed', error);
+      console.warn('FrameLilt: saving failed', error);
       clearTimeout(savedTimer);
       $('save-state').textContent = 'Could not save. Try again.';
     });
