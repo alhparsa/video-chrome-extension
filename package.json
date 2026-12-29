@@ -1,6 +1,6 @@
 {
   "name": "velocity-player",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
   "description": "Universal media controller for video and audio on any website (Chrome extension).",
   "scripts": {
